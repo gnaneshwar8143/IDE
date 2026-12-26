@@ -13,6 +13,8 @@ interface EditorActions {
   // Project
   setProject: (project: Project) => void;
   updateProjectName: (name: string) => void;
+  updateProjectSlug: (slug: string) => void;
+  updateProjectSettings: (updates: Partial<Project['settings']>) => void;
   markDirty: () => void;
   markSaved: () => void;
   setSaving: (v: boolean) => void;
@@ -21,6 +23,8 @@ interface EditorActions {
   setActivePage: (pageId: string) => void;
   addPage: () => void;
   renamePage: (pageId: string, name: string) => void;
+  updatePageMeta: (pageId: string, meta: Partial<Page['meta']>) => void;
+  updatePageSlug: (pageId: string, slug: string) => void;
   duplicatePage: (pageId: string) => void;
   deletePage: (pageId: string) => void;
   getActivePage: () => Page | null;
@@ -58,8 +62,9 @@ interface EditorActions {
   canUndo: () => boolean;
   canRedo: () => boolean;
 
-  // Grid
+  // Grid & Zoom
   toggleGrid: () => void;
+  setZoom: (zoom: number) => void;
 
   // Clipboard
   clipboard: WebElement | null;
@@ -86,8 +91,10 @@ const initialState: EditorState = {
   isSaving: false,
   history: [],
   historyIndex: -1,
+  redoStack: [],
   sidebarTab: 'elements',
   showGrid: false,
+  zoom: 1,
 };
 
 // Recursive helpers for tree operations (containers)
@@ -135,13 +142,25 @@ export const useEditorStore = create<EditorStore>()(
       state.activePageId = project.pages[0]?.id ?? null;
       state.selectedElementId = null;
       state.selectedSectionId = null;
-      state.history = [{ pages: JSON.parse(JSON.stringify(project.pages)), timestamp: Date.now(), description: 'Initial load' }];
-      state.historyIndex = 0;
+      state.history = [];
+      state.historyIndex = -1;
+      state.redoStack = [];
       state.isDirty = false;
     }),
 
     updateProjectName: (name) => set(state => {
       if (state.project) state.project.name = name;
+      state.isDirty = true;
+    }),
+
+    updateProjectSlug: (slug) => set(state => {
+      if (state.project) state.project.publishedSlug = slug;
+      state.isDirty = true;
+    }),
+
+    updateProjectSettings: (updates) => set(state => {
+      if (!state.project) return;
+      state.project.settings = { ...state.project.settings, ...updates };
       state.isDirty = true;
     }),
 
@@ -176,6 +195,24 @@ export const useEditorStore = create<EditorStore>()(
       if (page) {
         page.name = name;
         page.slug = name.toLowerCase().replace(/\s+/g, '-');
+      }
+      state.isDirty = true;
+    }),
+
+    updatePageMeta: (pageId, meta) => set(state => {
+      if (!state.project) return;
+      const page = state.project.pages.find(p => p.id === pageId);
+      if (page) {
+        page.meta = { ...page.meta, ...meta };
+      }
+      state.isDirty = true;
+    }),
+
+    updatePageSlug: (pageId, slug) => set(state => {
+      if (!state.project) return;
+      const page = state.project.pages.find(p => p.id === pageId);
+      if (page) {
+        page.slug = slug.toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/--+/g, '-');
       }
       state.isDirty = true;
     }),
@@ -304,7 +341,10 @@ export const useEditorStore = create<EditorStore>()(
       if (!state.project || !state.activePageId) return;
       const page = state.project.pages.find(p => p.id === state.activePageId);
       if (!page) return;
-      const section = page.sections.find(s => s.id === sectionId);
+      let section = sectionId ? page.sections.find(s => s.id === sectionId) : undefined;
+      if (!section) {
+        section = page.sections.find(s => !!findElementInTree(s.elements, elementId));
+      }
       if (!section) return;
       const el = findElementInTree(section.elements, elementId);
       if (el) Object.assign(el, updates);
@@ -315,7 +355,10 @@ export const useEditorStore = create<EditorStore>()(
       if (!state.project || !state.activePageId) return;
       const page = state.project.pages.find(p => p.id === state.activePageId);
       if (!page) return;
-      const section = page.sections.find(s => s.id === sectionId);
+      let section = sectionId ? page.sections.find(s => s.id === sectionId) : undefined;
+      if (!section) {
+        section = page.sections.find(s => !!findElementInTree(s.elements, elementId));
+      }
       if (!section) return;
       removeElementFromTree(section.elements, elementId);
       if (state.selectedElementId === elementId) state.selectedElementId = null;
@@ -354,7 +397,13 @@ export const useEditorStore = create<EditorStore>()(
 
     // ── Selection ─────────────────────────────────────────────────────────────
     selectElement: (sectionId, elementId) => set(s => {
-      s.selectedSectionId = sectionId;
+      let resolvedSectionId = sectionId;
+      if (!resolvedSectionId && elementId && s.project && s.activePageId) {
+        const page = s.project.pages.find(p => p.id === s.activePageId);
+        const owner = page?.sections.find(sec => !!findElementInTree(sec.elements, elementId));
+        if (owner) resolvedSectionId = owner.id;
+      }
+      s.selectedSectionId = resolvedSectionId;
       s.selectedElementId = elementId;
     }),
     selectSection: (sectionId) => set(s => {
@@ -377,41 +426,56 @@ export const useEditorStore = create<EditorStore>()(
         timestamp: Date.now(),
         description,
       };
-      // Truncate redo stack
       state.history = state.history.slice(0, state.historyIndex + 1);
       state.history.push(snapshot);
       if (state.history.length > MAX_HISTORY) {
         state.history.shift();
-      } else {
-        state.historyIndex++;
       }
+      state.historyIndex = state.history.length - 1;
+      state.redoStack = [];
     }),
 
     undo: () => set(state => {
-      if (!state.project || state.historyIndex <= 0) return;
-      state.historyIndex--;
-      const entry = state.history[state.historyIndex];
-      state.project.pages = JSON.parse(JSON.stringify(entry.pages));
+      if (!state.project || state.historyIndex < 0) return;
+      const target = state.history[state.historyIndex];
+      if (!state.redoStack) state.redoStack = [];
+      state.redoStack.push({
+        pages: JSON.parse(JSON.stringify(state.project.pages)),
+        timestamp: Date.now(),
+        description: target.description,
+      });
+      state.history.pop();
+      state.historyIndex = state.history.length - 1;
+      state.project.pages = JSON.parse(JSON.stringify(target.pages));
       state.selectedElementId = null;
       state.selectedSectionId = null;
       state.isDirty = true;
     }),
 
     redo: () => set(state => {
-      if (!state.project || state.historyIndex >= state.history.length - 1) return;
-      state.historyIndex++;
-      const entry = state.history[state.historyIndex];
-      state.project.pages = JSON.parse(JSON.stringify(entry.pages));
+      if (!state.project || !state.redoStack || state.redoStack.length === 0) return;
+      const next = state.redoStack.pop()!;
+      state.history.push({
+        pages: JSON.parse(JSON.stringify(state.project.pages)),
+        timestamp: Date.now(),
+        description: next.description,
+      });
+      if (state.history.length > MAX_HISTORY) {
+        state.history.shift();
+      }
+      state.historyIndex = state.history.length - 1;
+      state.project.pages = JSON.parse(JSON.stringify(next.pages));
       state.selectedElementId = null;
       state.selectedSectionId = null;
       state.isDirty = true;
     }),
 
-    canUndo: () => get().historyIndex > 0,
-    canRedo: () => get().historyIndex < get().history.length - 1,
+    canUndo: () => get().historyIndex >= 0,
+    canRedo: () => (get().redoStack?.length ?? 0) > 0,
 
-    // ── Grid ──────────────────────────────────────────────────────────────────
+    // ── Grid & Zoom ───────────────────────────────────────────────────────────
     toggleGrid: () => set(s => { s.showGrid = !s.showGrid; }),
+    setZoom: (zoom) => set(s => { s.zoom = Math.min(1.5, Math.max(0.5, Number(zoom.toFixed(2)))); }),
 
     // ── Clipboard ─────────────────────────────────────────────────────────────
     copyElement: (sectionId, elementId) => set(state => {

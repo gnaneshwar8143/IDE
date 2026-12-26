@@ -1,16 +1,26 @@
-import { Router, Response } from 'express';
+import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import { body } from 'express-validator';
 import { User } from '../models/User';
+import { getJwtSecret } from '../config/env';
+import { validateRequest } from '../middleware/validate';
 
 const router = Router();
 
 function generateToken(userId: string): string {
-  const secret = process.env.JWT_SECRET || 'dev-secret-change-in-production';
-  return jwt.sign({ userId }, secret, { expiresIn: '30d' });
+  return jwt.sign({ userId }, getJwtSecret(), { expiresIn: '30d' });
 }
 
 // POST /api/auth/register
-router.post('/register', async (req, res: Response): Promise<void> => {
+router.post(
+  '/register',
+  [
+    body('name').trim().notEmpty().withMessage('Name is required.').isLength({ max: 80 }).withMessage('Name must be at most 80 characters.'),
+    body('email').trim().isEmail().withMessage('A valid email address is required.'),
+    body('password').isString().isLength({ min: 6 }).withMessage('Password must be at least 6 characters.'),
+    validateRequest,
+  ],
+  async (req: Request, res: Response): Promise<void> => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -39,7 +49,14 @@ router.post('/register', async (req, res: Response): Promise<void> => {
 });
 
 // POST /api/auth/login
-router.post('/login', async (req, res: Response): Promise<void> => {
+router.post(
+  '/login',
+  [
+    body('email').trim().isEmail().withMessage('A valid email address is required.'),
+    body('password').isString().notEmpty().withMessage('Email and password are required.'),
+    validateRequest,
+  ],
+  async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -73,8 +90,7 @@ router.get('/me', async (req, res: Response): Promise<void> => {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) { res.status(401).json({ success: false }); return; }
     const token = authHeader.slice(7);
-    const secret = process.env.JWT_SECRET || 'dev-secret-change-in-production';
-    const decoded = jwt.verify(token, secret) as { userId: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as { userId: string };
     const user = await User.findById(decoded.userId).select('-password');
     if (!user) { res.status(401).json({ success: false }); return; }
     res.json({ success: true, data: { user } });

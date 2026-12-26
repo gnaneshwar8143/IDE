@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/User';
+import { getJwtSecret } from '../config/env';
 
 export interface AuthRequest extends Request {
   user?: { _id: string; email: string; name: string };
@@ -14,8 +15,7 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       return;
     }
     const token = authHeader.slice(7);
-    const secret = process.env.JWT_SECRET || 'dev-secret-change-in-production';
-    const decoded = jwt.verify(token, secret) as { userId: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as { userId: string };
     const user = await User.findById(decoded.userId).select('-password');
     if (!user) {
       res.status(401).json({ success: false, error: 'User not found' });

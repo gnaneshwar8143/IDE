@@ -46,3 +46,7 @@ coverage/
 .cache/
 .temp/
 .tmp/
+
+# User uploaded assets
+server/uploads/
+uploads/

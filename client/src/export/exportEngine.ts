@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { Project, Page, Section, WebElement, ElementStyles, ThemeConfig } from '../types';
 import { DEFAULT_THEME, BORDER_RADIUS_MAP } from '../types';
+import { sanitizeRichText, sanitizeCustomHtml } from '../utils/sanitize';
 
 // ─── Style object to CSS string ───────────────────────────────────────────────
 function stylesToString(styles: ElementStyles, indent = '  '): string {
@@ -49,12 +50,12 @@ function elementToHtml(el: WebElement, indent = ''): string {
   switch (el.type) {
     case 'heading': {
       const t = `h${el.level}`;
-      return `${i}<${t}${attrs}>${el.content}</${t}>`;
+      return `${i}<${t}${attrs}>${sanitizeRichText(el.content)}</${t}>`;
     }
     case 'paragraph':
-      return `${i}<p${attrs}>${el.content}</p>`;
+      return `${i}<p${attrs}>${sanitizeRichText(el.content)}</p>`;
     case 'button':
-      return `${i}<a href="${escapeAttr(el.href)}" target="${el.target}"${attrs}>${escapeHtml(el.text)}</a>`;
+      return `${i}<a href="${escapeAttr(el.href || '#')}" target="${el.target}"${attrs}>${escapeHtml(el.text)}</a>`;
     case 'image':
       return `${i}<img src="${escapeAttr(el.src)}" alt="${escapeAttr(el.alt)}"${attrs} />`;
     case 'video':
@@ -104,12 +105,16 @@ ${i}    <div><p style="margin:0;font-weight:700">${escapeHtml(el.author)}</p><p 
 ${i}  </div>
 ${i}</div>`;
     case 'form':
-      return `${i}<form${attrs} method="post">
-${el.fields.map(f => `${i}  <div style="margin-bottom:20px">
+      return `${i}<form${attrs} method="post" data-wc-form="${escapeAttr(el.name || 'Contact Form')}">
+${el.fields.map((f, idx) => {
+  const fieldName = f.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `field_${idx + 1}`;
+  return `${i}  <div style="margin-bottom:20px">
 ${i}    <label style="display:block;margin-bottom:6px;font-size:13px;font-weight:500">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
-${f.type === 'textarea' ? `${i}    <textarea name="${f.type}" placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} style="width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:8px;resize:vertical;font-family:inherit;box-sizing:border-box" rows="4"></textarea>` : `${i}    <input type="${f.type}" name="${f.type}" placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} style="width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:8px;box-sizing:border-box" />`}
-${i}  </div>`).join('\n')}
+${f.type === 'textarea' ? `${i}    <textarea name="${escapeAttr(fieldName)}" data-field-label="${escapeAttr(f.label)}" placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} style="width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:8px;resize:vertical;font-family:inherit;box-sizing:border-box" rows="4"></textarea>` : `${i}    <input type="${f.type}" name="${escapeAttr(fieldName)}" data-field-label="${escapeAttr(f.label)}" placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} style="width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:8px;box-sizing:border-box" />`}
+${i}  </div>`;
+}).join('\n')}
 ${i}  <button type="submit" style="padding:14px 32px;background:#6370f1;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">${escapeHtml(el.submitText)}</button>
+${i}  <div data-wc-form-status style="display:none;margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:500"></div>
 ${i}</form>`;
     case 'footer':
       return `${i}<footer${attrs}>
@@ -123,10 +128,13 @@ ${i}    <p style="margin:0;font-size:12px;opacity:0.4">${escapeHtml(el.copyright
 ${i}  </div>
 ${i}</footer>`;
     case 'html':
-      return `${i}<div${attrs}>${el.html}</div>`;
+      return `${i}<div${attrs}>${sanitizeCustomHtml(el.html)}</div>`;
     case 'model3d': {
       if (el.provider === 'spline') {
         return `${i}<iframe src="${escapeAttr(el.src)}" frameborder="0" width="100%" height="100%" style="border:none;min-height:420px;${style.replace(/\n/g, ' ')}" allow="fullscreen"${idAttr}></iframe>`;
+      }
+      if (el.provider === 'interactive-crystal') {
+        return `${i}<iframe srcdoc="${escapeAttr(buildInteractiveCrystalHtml())}" title="${escapeAttr(el.alt || 'Interactive 3D Crystal')}" frameborder="0" style="width:100%;min-height:400px;border:none;${style.replace(/\n/g, ' ')}"${idAttr}></iframe>`;
       }
       return `${i}<model-viewer src="${escapeAttr(el.src)}" alt="${escapeAttr(el.alt || '3D Model')}"${el.autoRotate ? ' auto-rotate' : ''}${el.cameraControls ? ' camera-controls' : ''} shadow-intensity="${el.shadowIntensity ?? 1}"${attrs}></model-viewer>`;
     }
@@ -135,15 +143,58 @@ ${i}</footer>`;
   }
 }
 
+function buildInteractiveCrystalHtml(): string {
+  return `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at center,#1e1b4b,#09090b);display:flex;align-items:center;justify-content:center}canvas{display:block;width:100%;height:100%}</style></head>
+<body><canvas id="c"></canvas><script>
+(function(){
+  var c=document.getElementById('c'),ctx=c.getContext('2d'),w,h,ax=0,ay=0;
+  function resize(){w=c.width=window.innerWidth||400;h=c.height=window.innerHeight||400;}
+  resize(); window.addEventListener('resize',resize);
+  var v=[{x:0,y:-130,z:0},{x:90,y:0,z:90},{x:-90,y:0,z:90},{x:-90,y:0,z:-90},{x:90,y:0,z:-90},{x:0,y:130,z:0}];
+  var f=[[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]];
+  var col=['rgba(0,245,255,0.45)','rgba(168,85,247,0.45)','rgba(59,130,246,0.45)','rgba(236,72,153,0.45)','rgba(16,185,129,0.45)','rgba(0,245,255,0.35)','rgba(168,85,247,0.35)','rgba(236,72,153,0.35)'];
+  function frame(){
+    ctx.clearRect(0,0,w,h); ax+=0.008; ay+=0.012;
+    var cx=Math.cos(ax),sx=Math.sin(ax),cy=Math.cos(ay),sy=Math.sin(ay);
+    var p=v.map(function(pt){
+      var y1=pt.y*cx-pt.z*sx,z1=pt.y*sx+pt.z*cx,x2=pt.x*cy+z1*sy,z2=-pt.x*sy+z1*cy,s=360/(360+z2);
+      return {x:x2*s+w/2,y:y1*s+h/2,z:z2};
+    });
+    f.map(function(idx,i){return {idx:idx,z:(p[idx[0]].z+p[idx[1]].z+p[idx[2]].z)/3,c:col[i]};})
+     .sort(function(a,b){return b.z-a.z;})
+     .forEach(function(face){
+       ctx.beginPath();ctx.moveTo(p[face.idx[0]].x,p[face.idx[0]].y);
+       ctx.lineTo(p[face.idx[1]].x,p[face.idx[1]].y);ctx.lineTo(p[face.idx[2]].x,p[face.idx[2]].y);
+       ctx.closePath();ctx.fillStyle=face.c;ctx.fill();ctx.strokeStyle='rgba(255,255,255,0.8)';ctx.lineWidth=1.5;ctx.stroke();
+     });
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script></body></html>`;
+}
+
+function hasModelViewerInElements(elements: WebElement[]): boolean {
+  return elements.some(e =>
+    (e.type === 'model3d' && e.provider !== 'spline' && e.provider !== 'interactive-crystal') ||
+    (e.children ? hasModelViewerInElements(e.children) : false)
+  );
+}
+
+function hasModelViewerInPage(page: Page): boolean {
+  return page.sections.some(s => hasModelViewerInElements(s.elements));
+}
+
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function escapeAttr(str: string): string {
-  if (!str) return '#';
+  if (!str) return '';
   // Sanitize: block javascript: URLs
   if (/^javascript:/i.test(str.trim())) return '#';
-  return str.replace(/"/g, '&quot;');
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 // ─── Section to HTML ──────────────────────────────────────────────────────────
@@ -161,14 +212,16 @@ function pageToHtml(page: Page, project: Project): string {
   const allFonts = Array.from(new Set([theme.headingFont, theme.bodyFont, ...project.settings.fonts].filter(Boolean)));
   const fonts = `<link href="https://fonts.googleapis.com/css2?family=${allFonts.map(f => encodeURIComponent(f) + ':wght@300;400;500;600;700;800').join('&family=')}&display=swap" rel="stylesheet">`;
 
-  const has3d = page.sections.some(s =>
-    s.elements.some(e => e.type === 'model3d' || (e.children && e.children.some(c => c.type === 'model3d')))
-  );
+  const has3d = hasModelViewerInPage(page);
   const modelViewerScript = has3d
     ? '\n  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>'
     : '';
 
   const sections = page.sections.map(sectionToHtml).filter(Boolean).join('\n\n');
+
+  const faviconTag = project.settings?.favicon
+    ? `\n  <link rel="icon" href="${escapeAttr(project.settings.favicon)}" />`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -177,7 +230,7 @@ function pageToHtml(page: Page, project: Project): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(page.meta.title || project.name)}</title>
   <meta name="description" content="${escapeAttr(page.meta.description)}" />
-  <meta name="keywords" content="${escapeAttr(page.meta.keywords)}" />
+  <meta name="keywords" content="${escapeAttr(page.meta.keywords)}" />${faviconTag}
   ${fonts}
   <link rel="stylesheet" href="style.css" />${modelViewerScript}
 </head>
@@ -231,10 +284,13 @@ input, textarea, button, select {
 /* Responsive */
 @media (max-width: 768px) {
   body { font-size: 15px; }
+  nav[data-element-id] { flex-wrap: wrap !important; gap: 12px !important; padding-left: 16px !important; padding-right: 16px !important; }
+  nav[data-element-id] ul { flex-wrap: wrap !important; gap: 14px !important; max-width: 100%; }
 }
 
 @media (max-width: 480px) {
   body { font-size: 14px; }
+  nav[data-element-id] ul { width: 100%; gap: 10px 14px !important; }
 }
 
 /* ─── Element Animations & Hover Effects (Feature 3) ─── */
@@ -288,6 +344,14 @@ function generateResponsiveOverrides(project: Project): string {
 
   for (const page of project.pages) {
     for (const sec of page.sections) {
+      if (sec.responsiveStyles?.tablet && Object.keys(sec.responsiveStyles.tablet).length > 0) {
+        const css = stylesToString(sec.responsiveStyles.tablet, '    ');
+        if (css) tabletRules.push(`  section#${sec.id} {\n${css}\n  }`);
+      }
+      if (sec.responsiveStyles?.mobile && Object.keys(sec.responsiveStyles.mobile).length > 0) {
+        const css = stylesToString(sec.responsiveStyles.mobile, '    ');
+        if (css) mobileRules.push(`  section#${sec.id} {\n${css}\n  }`);
+      }
       sec.elements.forEach(scanElement);
     }
   }
@@ -311,15 +375,121 @@ export function generateFullHtmlWebsite(project: Project): string {
   const allFonts = Array.from(new Set([theme.headingFont, theme.bodyFont, ...project.settings.fonts].filter(Boolean)));
   const fonts = `<link href="https://fonts.googleapis.com/css2?family=${allFonts.map(f => encodeURIComponent(f) + ':wght@300;400;500;600;700;800').join('&family=')}&display=swap" rel="stylesheet">`;
 
-  const has3d = activePage.sections.some(s =>
-    s.elements.some(e => e.type === 'model3d' || (e.children && e.children.some(c => c.type === 'model3d')))
-  );
+  const has3d = project.pages.some(hasModelViewerInPage);
   const modelViewerScript = has3d
     ? '\n  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>'
     : '';
 
   const css = generateCSS(project);
-  const sections = activePage.sections.map(sectionToHtml).filter(Boolean).join('\n\n');
+  const isMultiPage = project.pages.length > 1;
+
+  let bodyContent = '';
+  let pageSwitchScript = '';
+
+  if (!isMultiPage) {
+    bodyContent = activePage.sections.map(sectionToHtml).filter(Boolean).join('\n\n');
+  } else {
+    const navItems = project.pages.map((p, idx) =>
+      `<button type="button" data-wc-nav="${escapeAttr(p.id)}" data-wc-slug="${escapeAttr(p.slug || p.name.toLowerCase().replace(/\s+/g, '-'))}" style="padding:6px 12px;border-radius:9999px;border:none;cursor:pointer;font-size:12px;font-weight:600;${idx === 0 ? 'background:var(--primary-color);color:#fff;' : 'background:transparent;color:var(--text-color);opacity:0.75;'}">${escapeHtml(p.name)}</button>`
+    ).join('\n    ');
+
+    const navBar = `  <nav id="wc-multipage-nav" style="position:sticky;top:0;z-index:9999;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;background:rgba(15,23,42,0.88);backdrop-filter:blur(10px);border-bottom:1px solid rgba(148,163,184,0.2);">\n    ${navItems}\n  </nav>`;
+
+    const pagesHtml = project.pages.map((p, idx) => {
+      const secs = p.sections.map(sectionToHtml).filter(Boolean).join('\n\n');
+      return `  <div class="wc-page-view" data-wc-page="${escapeAttr(p.id)}" data-wc-title="${escapeAttr(p.meta.title || `${project.name} — ${p.name}`)}" style="display:${idx === 0 ? 'block' : 'none'}">\n${secs}\n  </div>`;
+    }).join('\n\n');
+
+    bodyContent = `${navBar}\n${pagesHtml}`;
+    pageSwitchScript = `\n  <script>
+    (function () {
+      var btns = document.querySelectorAll('[data-wc-nav]');
+      var views = document.querySelectorAll('[data-wc-page]');
+      function showPage(targetId) {
+        views.forEach(function (v) {
+          var active = v.getAttribute('data-wc-page') === targetId;
+          v.style.display = active ? 'block' : 'none';
+          if (active && v.getAttribute('data-wc-title')) document.title = v.getAttribute('data-wc-title');
+        });
+        btns.forEach(function (b) {
+          var active = b.getAttribute('data-wc-nav') === targetId;
+          b.style.background = active ? 'var(--primary-color)' : 'transparent';
+          b.style.color = active ? '#fff' : 'var(--text-color)';
+          b.style.opacity = active ? '1' : '0.75';
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      btns.forEach(function (b) {
+        b.addEventListener('click', function () { showPage(b.getAttribute('data-wc-nav')); });
+      });
+    })();
+  </script>`;
+  }
+
+  const faviconTag = project.settings?.favicon
+    ? `\n  <link rel="icon" href="${escapeAttr(project.settings.favicon)}" />`
+    : '';
+
+  const formSubmitScript = `\n  <script>
+    (function () {
+      var forms = document.querySelectorAll('form[data-wc-form]');
+      if (!forms.length) return;
+      var apiBase = (window.location.protocol.indexOf('http') === 0 && window.location.port !== '5173')
+        ? window.location.origin
+        : 'http://localhost:5000';
+      var projectId = ${JSON.stringify(project._id || '')};
+      forms.forEach(function (form) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var statusEl = form.querySelector('[data-wc-form-status]');
+          var btn = form.querySelector('button[type="submit"]');
+          var inputs = form.querySelectorAll('input, textarea, select');
+          var fields = [];
+          inputs.forEach(function (inp) {
+            if (!inp.name && !inp.getAttribute('data-field-label')) return;
+            fields.push({
+              label: inp.getAttribute('data-field-label') || inp.name || 'Field',
+              name: inp.name || 'field',
+              type: inp.type || 'text',
+              value: inp.value || ''
+            });
+          });
+          if (btn) btn.disabled = true;
+          fetch(apiBase + '/api/forms/' + encodeURIComponent(projectId), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              formName: form.getAttribute('data-wc-form') || 'Contact Form',
+              fields: fields,
+              pageUrl: window.location.href
+            })
+          })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (res) {
+            if (statusEl) {
+              statusEl.style.display = 'block';
+              statusEl.style.background = res.ok ? '#ecfdf5' : '#fef2f2';
+              statusEl.style.color = res.ok ? '#047857' : '#b91c1c';
+              statusEl.style.border = res.ok ? '1px solid #a7f3d0' : '1px solid #fecaca';
+              statusEl.textContent = res.ok ? 'Thank you! Your message has been received.' : (res.d && res.d.error ? res.d.error : 'Could not send form.');
+            }
+            if (res.ok) form.reset();
+          })
+          .catch(function () {
+            if (statusEl) {
+              statusEl.style.display = 'block';
+              statusEl.style.background = '#fef2f2';
+              statusEl.style.color = '#b91c1c';
+              statusEl.textContent = 'Network error submitting form. Please try again.';
+            }
+          })
+          .finally(function () {
+            if (btn) btn.disabled = false;
+          });
+        });
+      });
+    })();
+  </script>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -328,14 +498,14 @@ export function generateFullHtmlWebsite(project: Project): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(activePage.meta.title || project.name)}</title>
   <meta name="description" content="${escapeAttr(activePage.meta.description)}" />
-  <meta name="keywords" content="${escapeAttr(activePage.meta.keywords)}" />
+  <meta name="keywords" content="${escapeAttr(activePage.meta.keywords)}" />${faviconTag}
   ${fonts}${modelViewerScript}
   <style>
 ${css}
   </style>
 </head>
 <body>
-${sections}
+${bodyContent}${pageSwitchScript}${formSubmitScript}
 </body>
 </html>`;
 }
@@ -393,11 +563,13 @@ export async function exportWebsite(project: Project): Promise<void> {
 
 // ─── React Component Exporter (Feature 2) ─────────────────────────────────────
 
-function stylesToTailwind(styles: ElementStyles): string {
-  const tw: string[] = [];
-  // background
-  if (styles.backgroundColor) tw.push(`style={{ backgroundColor: '${styles.backgroundColor}' }}`);
-  return tw.join(' ');
+function escapeJsxText(str: string): string {
+  return String(str ?? '').replace(/[{}<>]/g, (ch) => {
+    if (ch === '{') return "{'{'}";
+    if (ch === '}') return "{'}'}";
+    if (ch === '<') return '&lt;';
+    return '&gt;';
+  });
 }
 
 /** Convert ElementStyles to an inline React style object string */
@@ -429,14 +601,14 @@ function elementToJsx(el: WebElement, indent = '    '): string {
   switch (el.type) {
     case 'heading': {
       const Tag = `h${el.level}`;
-      return `${i}<${Tag}${styleAttr} dangerouslySetInnerHTML={{ __html: \`${el.content.replace(/`/g, '\\`')}\` }} />`;
+      return `${i}<${Tag}${styleAttr} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(sanitizeRichText(el.content || ''))} }} />`;
     }
     case 'paragraph':
-      return `${i}<p${styleAttr} dangerouslySetInnerHTML={{ __html: \`${el.content.replace(/`/g, '\\`')}\` }} />`;
+      return `${i}<p${styleAttr} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(sanitizeRichText(el.content || ''))} }} />`;
     case 'button':
-      return `${i}<a href="${el.href}" target="${el.target}"${styleAttr}>${el.text}</a>`;
+      return `${i}<a href="${escapeAttr(el.href || '#')}" target="${escapeAttr(el.target || '_self')}"${styleAttr}>${escapeJsxText(el.text)}</a>`;
     case 'image':
-      return `${i}<img src="${el.src}" alt="${el.alt}"${styleAttr} />`;
+      return `${i}<img src="${escapeAttr(el.src)}" alt="${escapeAttr(el.alt)}"${styleAttr} />`;
     case 'video':
       return [
         `${i}<video${styleAttr}`,
@@ -444,7 +616,7 @@ function elementToJsx(el: WebElement, indent = '    '): string {
         el.loop ? ' loop' : '',
         el.muted ? ' muted' : '',
         el.controls ? ' controls' : '',
-        ` src="${el.src}" />`,
+        ` src="${escapeAttr(el.src)}" />`,
       ].join('');
     case 'divider':
       return `${i}<hr${styleAttr} />`;
@@ -456,78 +628,87 @@ function elementToJsx(el: WebElement, indent = '    '): string {
     }
     case 'navbar':
       return `${i}<nav${styleAttr}>
-${i}  <span style={{ fontWeight: 700, fontSize: '20px' }}>${el.logo}</span>
+${i}  <span style={{ fontWeight: 700, fontSize: '20px' }}>${escapeJsxText(el.logo)}</span>
 ${i}  <ul style={{ display: 'flex', gap: '32px', listStyle: 'none', margin: 0, padding: 0 }}>
-${el.links.map(l => `${i}    <li><a href="${l.href}" style={{ textDecoration: 'none', color: 'inherit' }}>${l.label}</a></li>`).join('\n')}
+${el.links.map(l => `${i}    <li><a href="${escapeAttr(l.href)}" style={{ textDecoration: 'none', color: 'inherit' }}>${escapeJsxText(l.label)}</a></li>`).join('\n')}
 ${i}  </ul>
 ${i}</nav>`;
-    case 'gallery':
-      return `${i}<div${styleAttr} style={{ display: 'grid', gridTemplateColumns: 'repeat(${el.columns}, 1fr)', gap: '12px' }}>
-${el.images.map(img => `${i}  <img src="${img.src}" alt="${img.alt}" style={{ width: '100%', objectFit: 'cover', borderRadius: '8px' }} />`).join('\n')}
+    case 'gallery': {
+      const galleryStyle = stylesToInlineStyle(el.styles, {
+        display: 'grid',
+        gridTemplateColumns: `repeat(${el.columns}, 1fr)`,
+        gap: '12px',
+      });
+      return `${i}<div style=${galleryStyle}>
+${el.images.map(img => `${i}  <img src="${escapeAttr(img.src)}" alt="${escapeAttr(img.alt)}" style={{ width: '100%', objectFit: 'cover', borderRadius: '8px' }} />`).join('\n')}
 ${i}</div>`;
+    }
     case 'card':
       return `${i}<div${styleAttr}>
-${el.image ? `${i}  <img src="${el.image}" alt="${el.title}" style={{ width: '100%', height: '200px', objectFit: 'cover' }} />` : ''}
+${el.image ? `${i}  <img src="${escapeAttr(el.image)}" alt="${escapeAttr(el.title)}" style={{ width: '100%', height: '200px', objectFit: 'cover' }} />` : ''}
 ${i}  <div style={{ padding: '24px' }}>
-${i}    <h3 style={{ margin: '0 0 8px' }}>${el.title}</h3>
-${el.description ? `${i}    <p style={{ margin: '0 0 16px', opacity: 0.7 }}>${el.description}</p>` : ''}
-${el.buttonText ? `${i}    <a href="${el.buttonHref ?? '#'}" style={{ display: 'inline-block', padding: '10px 24px', background: 'var(--primary-color)', color: '#fff', borderRadius: 'var(--border-radius)', textDecoration: 'none', fontWeight: 600 }}>${el.buttonText}</a>` : ''}
+${i}    <h3 style={{ margin: '0 0 8px' }}>${escapeJsxText(el.title)}</h3>
+${el.description ? `${i}    <p style={{ margin: '0 0 16px', opacity: 0.7 }}>${escapeJsxText(el.description)}</p>` : ''}
+${el.buttonText ? `${i}    <a href="${escapeAttr(el.buttonHref ?? '#')}" style={{ display: 'inline-block', padding: '10px 24px', background: 'var(--primary-color)', color: '#fff', borderRadius: 'var(--border-radius)', textDecoration: 'none', fontWeight: 600 }}>${escapeJsxText(el.buttonText)}</a>` : ''}
 ${i}  </div>
 ${i}</div>`;
     case 'pricing':
       return `${i}<div${styleAttr}>
 ${el.plans.map(p => `${i}  <div style={{ background: '${p.highlighted ? 'var(--primary-color)' : 'rgba(255,255,255,0.05)'}', borderRadius: '16px', padding: '40px' }}>
-${i}    <p style={{ margin: '0 0 8px', fontSize: '12px', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase' }}>${p.name}</p>
+${i}    <p style={{ margin: '0 0 8px', fontSize: '12px', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase' }}>${escapeJsxText(p.name)}</p>
 ${i}    <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px', marginBottom: '8px' }}>
-${i}      <span style={{ fontSize: '48px', fontWeight: 800 }}>${p.price}</span>
-${i}      <span style={{ opacity: 0.5 }}>${p.period}</span>
+${i}      <span style={{ fontSize: '48px', fontWeight: 800 }}>${escapeJsxText(p.price)}</span>
+${i}      <span style={{ opacity: 0.5 }}>${escapeJsxText(p.period)}</span>
 ${i}    </div>
 ${i}    <ul style={{ listStyle: 'none', padding: 0, margin: '24px 0' }}>
-${p.features.map(f => `${i}      <li>✓ ${f}</li>`).join('\n')}
+${p.features.map(f => `${i}      <li>✓ ${escapeJsxText(f)}</li>`).join('\n')}
 ${i}    </ul>
-${i}    <a href="#" style={{ display: 'block', textAlign: 'center', padding: '14px 24px', borderRadius: '8px', fontWeight: 700, textDecoration: 'none', background: '${p.highlighted ? '#fff' : 'rgba(99,112,241,0.2)'}', color: '${p.highlighted ? 'var(--primary-color)' : '#fff'}' }}>${p.buttonText}</a>
+${i}    <a href="#" style={{ display: 'block', textAlign: 'center', padding: '14px 24px', borderRadius: '8px', fontWeight: 700, textDecoration: 'none', background: '${p.highlighted ? '#fff' : 'rgba(99,112,241,0.2)'}', color: '${p.highlighted ? 'var(--primary-color)' : '#fff'}' }}>${escapeJsxText(p.buttonText)}</a>
 ${i}  </div>`).join('\n')}
 ${i}</div>`;
     case 'testimonial':
       return `${i}<div${styleAttr}>
 ${i}  <div style={{ display: 'flex', gap: '4px', marginBottom: '16px' }}>{'★'.repeat(${el.rating})}</div>
-${i}  <p style={{ fontSize: '16px', lineHeight: 1.7, fontStyle: 'italic', marginBottom: '20px' }}>"{el.quote}"</p>
+${i}  <p style={{ fontSize: '16px', lineHeight: 1.7, fontStyle: 'italic', marginBottom: '20px' }}>"${escapeJsxText(el.quote)}"</p>
 ${i}  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-${el.avatar ? `${i}    <img src="${el.avatar}" alt="${el.author}" style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />` : ''}
+${el.avatar ? `${i}    <img src="${escapeAttr(el.avatar)}" alt="${escapeAttr(el.author)}" style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />` : ''}
 ${i}    <div>
-${i}      <p style={{ margin: 0, fontWeight: 700 }}>${el.author}</p>
-${i}      <p style={{ margin: 0, opacity: 0.6, fontSize: '12px' }}>${el.role}</p>
+${i}      <p style={{ margin: 0, fontWeight: 700 }}>${escapeJsxText(el.author)}</p>
+${i}      <p style={{ margin: 0, opacity: 0.6, fontSize: '12px' }}>${escapeJsxText(el.role)}</p>
 ${i}    </div>
 ${i}  </div>
 ${i}</div>`;
     case 'form':
       return `${i}<form${styleAttr} onSubmit={e => e.preventDefault()}>
 ${el.fields.map(f => `${i}  <div style={{ marginBottom: '20px' }}>
-${i}    <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>${f.label}${f.required ? ' *' : ''}</label>
+${i}    <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>${escapeJsxText(f.label)}${f.required ? ' *' : ''}</label>
 ${f.type === 'textarea'
-  ? `${i}    <textarea placeholder="${f.placeholder}"${f.required ? ' required' : ''} rows={4} style={{ width: '100%', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' }} />`
-  : `${i}    <input type="${f.type}" placeholder="${f.placeholder}"${f.required ? ' required' : ''} style={{ width: '100%', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', boxSizing: 'border-box' }} />`}
+  ? `${i}    <textarea placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} rows={4} style={{ width: '100%', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' }} />`
+  : `${i}    <input type="${escapeAttr(f.type)}" placeholder="${escapeAttr(f.placeholder)}"${f.required ? ' required' : ''} style={{ width: '100%', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', boxSizing: 'border-box' }} />`}
 ${i}  </div>`).join('\n')}
-${i}  <button type="submit" style={{ padding: '14px 32px', background: 'var(--primary-color)', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer' }}>${el.submitText}</button>
+${i}  <button type="submit" style={{ padding: '14px 32px', background: 'var(--primary-color)', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer' }}>${escapeJsxText(el.submitText)}</button>
 ${i}</form>`;
     case 'footer':
       return `${i}<footer${styleAttr}>
 ${i}  <div style={{ textAlign: 'center' }}>
-${i}    <span style={{ fontSize: '22px', fontWeight: 700 }}>${el.logo}</span>
-${el.tagline ? `${i}    <p style={{ margin: '12px 0', opacity: 0.6, fontSize: '14px' }}>${el.tagline}</p>` : ''}
+${i}    <span style={{ fontSize: '22px', fontWeight: 700 }}>${escapeJsxText(el.logo)}</span>
+${el.tagline ? `${i}    <p style={{ margin: '12px 0', opacity: 0.6, fontSize: '14px' }}>${escapeJsxText(el.tagline)}</p>` : ''}
 ${i}    <div style={{ display: 'flex', gap: '24px', justifyContent: 'center', flexWrap: 'wrap', margin: '16px 0' }}>
-${el.links.map(l => `${i}      <a href="${l.href}" style={{ opacity: 0.6, textDecoration: 'none', fontSize: '14px' }}>${l.label}</a>`).join('\n')}
+${el.links.map(l => `${i}      <a href="${escapeAttr(l.href)}" style={{ opacity: 0.6, textDecoration: 'none', fontSize: '14px' }}>${escapeJsxText(l.label)}</a>`).join('\n')}
 ${i}    </div>
-${i}    <p style={{ margin: 0, fontSize: '12px', opacity: 0.4 }}>${el.copyright}</p>
+${i}    <p style={{ margin: 0, fontSize: '12px', opacity: 0.4 }}>${escapeJsxText(el.copyright)}</p>
 ${i}  </div>
 ${i}</footer>`;
     case 'html':
-      return `${i}<div${styleAttr} dangerouslySetInnerHTML={{ __html: \`${el.html.replace(/`/g, '\\`')}\` }} />`;
+      return `${i}<div${styleAttr} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(sanitizeCustomHtml(el.html || ''))} }} />`;
     case 'model3d': {
       if (el.provider === 'spline') {
-        return `${i}<iframe src="${el.src}" frameBorder="0" width="100%" height="100%" style={{ border: 'none', minHeight: '420px' }} allow="fullscreen" />`;
+        return `${i}<iframe src="${escapeAttr(el.src)}" frameBorder="0" width="100%" height="100%" style={{ border: 'none', minHeight: '420px' }} allow="fullscreen" />`;
       }
-      return `${i}<model-viewer src="${el.src}" alt="${el.alt || '3D Model'}"${el.autoRotate ? ' auto-rotate' : ''}${el.cameraControls ? ' camera-controls' : ''} shadow-intensity="${el.shadowIntensity ?? 1}"${styleAttr} />`;
+      if (el.provider === 'interactive-crystal') {
+        return `${i}<iframe srcDoc={${JSON.stringify(buildInteractiveCrystalHtml())}} title="${escapeAttr(el.alt || 'Interactive 3D Crystal')}" frameBorder="0" style={{ width: '100%', minHeight: '400px', border: 'none' }} />`;
+      }
+      return `${i}<model-viewer src="${escapeAttr(el.src)}" alt="${escapeAttr(el.alt || '3D Model')}"${el.autoRotate ? ' auto-rotate' : ''}${el.cameraControls ? ' camera-controls' : ''} shadow-intensity="${el.shadowIntensity ?? 1}"${styleAttr} />`;
     }
     default:
       return '';
@@ -591,25 +772,38 @@ ${project.settings.globalStyles || ''}`;
   folder.file('globals.css', globalsCss);
 
   // ── One TSX file per page ──────────────────────────────────────────────────
-  const pageImports: string[] = [];
+  const usedNames = new Set<string>();
+  const pageImports: { name: string; label: string }[] = [];
   for (const page of project.pages) {
-    const compName = (page.name.replace(/[^a-zA-Z0-9]/g, '') || 'Page') + 'Page';
+    let baseName = (page.name.replace(/[^a-zA-Z0-9]/g, '') || 'Page');
+    if (/^[0-9]/.test(baseName)) baseName = `Page${baseName}`;
+    let compName = `${baseName}Page`;
+    let suffix = 2;
+    while (usedNames.has(compName)) {
+      compName = `${baseName}Page${suffix++}`;
+    }
+    usedNames.add(compName);
     const fileName = `${compName}.tsx`;
     const header = `import React from 'react';\nimport './globals.css';\n\n`;
     folder.file(fileName, header + pageToJsx(page, compName));
-    pageImports.push({ name: compName, file: fileName } as any);
+    pageImports.push({ name: compName, label: page.name });
+  }
+
+  // ── Custom Elements TS declaration when <model-viewer> is present ───────────
+  const needsModelViewerTypes = project.pages.some(hasModelViewerInPage);
+  if (needsModelViewerTypes) {
+    folder.file(
+      'custom-elements.d.ts',
+      `import type { DetailedHTMLProps, HTMLAttributes } from 'react';\n\ndeclare global {\n  namespace JSX {\n    interface IntrinsicElements {\n      'model-viewer': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> & {\n        src?: string;\n        alt?: string;\n        'auto-rotate'?: boolean;\n        'camera-controls'?: boolean;\n        'shadow-intensity'?: string | number;\n      };\n    }\n  }\n}\n\nexport {};\n`
+    );
   }
 
   // ── App.tsx ────────────────────────────────────────────────────────────────
-  const firstComp = project.pages[0]
-    ? (project.pages[0].name.replace(/[^a-zA-Z0-9]/g, '') || 'Page') + 'Page'
-    : 'HomePage';
-  const appTsx = `import React from 'react';
-import ${firstComp} from './${firstComp}';
-
-export default function App() {
-  return <${firstComp} />;
-}`;
+  const firstComp = pageImports[0]?.name ?? 'HomePage';
+  const appTsx =
+    pageImports.length <= 1
+      ? `import React from 'react';\nimport ${firstComp} from './${firstComp}';\n\nexport default function App() {\n  return <${firstComp} />;\n}`
+      : `import React, { useState } from 'react';\n${pageImports.map(p => `import ${p.name} from './${p.name}';`).join('\n')}\n\nconst PAGES = [\n${pageImports.map(p => `  { name: ${JSON.stringify(p.label)}, Component: ${p.name} }`).join(',\n')}\n];\n\nexport default function App() {\n  const [activeIdx, setActiveIdx] = useState(0);\n  const ActivePage = PAGES[activeIdx]?.Component ?? ${firstComp};\n  return (\n    <>\n      <nav style={{ position: 'sticky', top: 0, zIndex: 9999, display: 'flex', gap: '8px', justifyContent: 'center', padding: '8px 14px', background: 'rgba(15,23,42,0.88)', backdropFilter: 'blur(10px)' }}>\n        {PAGES.map((p, idx) => (\n          <button\n            key={p.name}\n            type="button"\n            onClick={() => setActiveIdx(idx)}\n            style={{ padding: '6px 12px', borderRadius: '9999px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600, background: activeIdx === idx ? 'var(--primary-color)' : 'transparent', color: '#fff' }}\n          >\n            {p.name}\n          </button>\n        ))}\n      </nav>\n      <ActivePage />\n    </>\n  );\n}`;
   folder.file('App.tsx', appTsx);
 
   // ── package.json ───────────────────────────────────────────────────────────

@@ -266,6 +266,7 @@ export interface Section {
   name: string;
   elements: WebElement[];
   styles: ElementStyles;
+  responsiveStyles?: ResponsiveStyles;
   locked: boolean;
   hidden: boolean;
 }
@@ -296,11 +297,11 @@ export interface ThemeConfig {
 }
 
 export const DEFAULT_THEME: ThemeConfig = {
-  primaryColor: '#6370f1',
-  secondaryColor: '#1e2438',
-  accentColor: '#f59e0b',
-  textColor: '#f8fafc',
-  backgroundColor: '#0f1117',
+  primaryColor: '#4f46e5',
+  secondaryColor: '#f8fafc',
+  accentColor: '#7c3aed',
+  textColor: '#0f172a',
+  backgroundColor: '#ffffff',
   headingFont: 'Inter',
   bodyFont: 'Inter',
   borderRadius: 'md',
@@ -330,6 +331,8 @@ export interface Project {
   };
   theme: ThemeConfig;
   userId: string;
+  pageCount?: number;
+  sectionCount?: number;
   isPublished?: boolean;
   publishedHtml?: string;
   publishedAt?: string;
@@ -359,8 +362,10 @@ export interface EditorState {
   isSaving: boolean;
   history: HistoryEntry[];
   historyIndex: number;
+  redoStack?: HistoryEntry[];
   sidebarTab: 'elements' | 'templates' | 'assets' | 'pages' | 'layers' | 'theme' | 'ai';
   showGrid: boolean;
+  zoom?: number;
 }
 
 export interface HistoryEntry {
@@ -383,6 +388,30 @@ export interface User {
   email: string;
   avatar?: string;
   createdAt: string;
+}
+
+export interface FormSubmissionEntry {
+  label: string;
+  name: string;
+  type: string;
+  value: string;
+}
+
+export interface FormSubmission {
+  _id: string;
+  projectId: string;
+  projectName: string;
+  formName: string;
+  fields: FormSubmissionEntry[];
+  pageUrl?: string;
+  createdAt: string;
+}
+
+export interface SavedBlock {
+  id: string;
+  name: string;
+  section: Section;
+  savedAt: string;
 }
 
 export interface AuthState {

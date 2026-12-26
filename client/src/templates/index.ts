@@ -37,13 +37,6 @@ const spacer = (h = '60px'): WebElement => ({
   responsiveStyles: { mobile: { height: '32px' } },
 });
 
-const divider = (color = 'rgba(255,255,255,0.1)'): WebElement => ({
-  id: uuid(), type: 'divider', name: 'Divider',
-  locked: false, hidden: false,
-  styles: { width: '100%', borderTop: `1px solid ${color}`, margin: '0' },
-  responsiveStyles: {},
-});
-
 const mkSection = (name: string, elements: WebElement[], styles = {}): Section => ({
   id: uuid(), name, elements, locked: false, hidden: false,
   styles: { width: '100%', padding: '80px 40px', ...styles },
@@ -404,8 +397,8 @@ export const threeDStudioTemplate = (): Page[] => {
   &lt;/style&gt;
 &lt;/head&gt;
 &lt;body&gt;
-  &lt;canvas id="c"&gt;&lt;/canvas&gt;
-  &lt;div class="badge"&gt;✦ Drag to Orbit 3D&lt;/div&gt;
+  &lt;canvas id=&quot;c&quot;&gt;&lt;/canvas&gt;
+  &lt;div class=&quot;badge&quot;&gt;✦ Drag to Orbit 3D&lt;/div&gt;
   &lt;script&gt;
     const canvas = document.getElementById('c');
     const ctx = canvas.getContext('2d');

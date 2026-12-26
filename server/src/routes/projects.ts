@@ -1,17 +1,36 @@
 import { Router, Response } from 'express';
+import { body } from 'express-validator';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { validateRequest } from '../middleware/validate';
 import { Project } from '../models/Project';
 import mongoose from 'mongoose';
 
 const router = Router();
 router.use(authMiddleware);
 
-// GET /api/projects — list user's projects
+// GET /api/projects — list user's projects with lightweight page & section counts
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const projects = await Project.find({ userId: req.user!._id })
-      .sort({ updatedAt: -1 })
-      .select('-pages'); // don't return full pages on list
+    const userObjectId = new mongoose.Types.ObjectId(req.user!._id);
+    const projects = await Project.aggregate([
+      { $match: { userId: userObjectId } },
+      { $sort: { updatedAt: -1 } },
+      {
+        $addFields: {
+          pageCount: { $size: { $ifNull: ['$pages', []] } },
+          sectionCount: {
+            $sum: {
+              $map: {
+                input: { $ifNull: ['$pages', []] },
+                as: 'pg',
+                in: { $size: { $ifNull: ['$$pg.sections', []] } },
+              },
+            },
+          },
+        },
+      },
+      { $project: { pages: 0 } },
+    ]);
     res.json({ success: true, data: projects });
   } catch {
     res.status(500).json({ success: false, error: 'Failed to load projects' });
@@ -19,15 +38,22 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
 });
 
 // POST /api/projects — create project
-router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
+router.post(
+  '/',
+  [
+    body('name').trim().notEmpty().withMessage('Project name is required').isLength({ max: 200 }).withMessage('Project name too long'),
+    validateRequest,
+  ],
+  async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { name, pages, settings } = req.body;
+    const { name, pages, settings, theme, description } = req.body;
     if (!name?.trim()) {
       res.status(400).json({ success: false, error: 'Project name is required' });
       return;
     }
     const project = await Project.create({
       name: name.trim(),
+      description: description ? String(description).slice(0, 500) : '',
       userId: req.user!._id,
       pages: (pages && pages.length > 0) ? pages : [{
         id: new mongoose.Types.ObjectId().toString(),
@@ -37,6 +63,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
         meta: { title: name.trim(), description: '', keywords: '' },
       }],
       settings: settings ?? { fonts: ['Inter'], globalStyles: '', primaryColor: '#6370f1' },
+      ...(theme ? { theme } : {}),
       version: 1,
     });
     res.status(201).json({ success: true, data: project });
@@ -70,12 +97,13 @@ router.put('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(400).json({ success: false, error: 'Invalid project ID' });
       return;
     }
-    const { name, pages, settings, description } = req.body;
+    const { name, pages, settings, description, theme } = req.body;
     const update: Record<string, unknown> = { updatedAt: new Date() };
     if (name !== undefined) update.name = String(name).trim().slice(0, 200);
     if (pages !== undefined) update.pages = pages;
     if (settings !== undefined) update.settings = settings;
     if (description !== undefined) update.description = String(description).slice(0, 500);
+    if (theme !== undefined) update.theme = theme;
 
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, userId: req.user!._id },
@@ -110,8 +138,42 @@ router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => 
   }
 });
 
+// POST /api/projects/:id/duplicate — clone an existing project
+router.post('/:id/duplicate', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      res.status(400).json({ success: false, error: 'Invalid project ID' });
+      return;
+    }
+    const source = await Project.findOne({ _id: req.params.id, userId: req.user!._id });
+    if (!source) {
+      res.status(404).json({ success: false, error: 'Project not found' });
+      return;
+    }
+    const copy = await Project.create({
+      name: `${source.name} (Copy)`,
+      description: source.description,
+      userId: req.user!._id,
+      pages: JSON.parse(JSON.stringify(source.pages ?? [])),
+      settings: JSON.parse(JSON.stringify(source.settings ?? { fonts: ['Inter'], globalStyles: '', primaryColor: '#4f46e5' })),
+      theme: source.theme ? JSON.parse(JSON.stringify(source.theme)) : undefined,
+      isPublished: false,
+      version: 1,
+    });
+    res.status(201).json({ success: true, data: copy });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to duplicate project' });
+  }
+});
+
 // POST /api/projects/:id/publish — publish website live
-router.post('/:id/publish', async (req: AuthRequest, res: Response): Promise<void> => {
+router.post(
+  '/:id/publish',
+  [
+    body('html').isString().notEmpty().withMessage('Compiled HTML content is required to publish'),
+    validateRequest,
+  ],
+  async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       res.status(400).json({ success: false, error: 'Invalid project ID' });
@@ -126,7 +188,21 @@ router.post('/:id/publish', async (req: AuthRequest, res: Response): Promise<voi
     const cleanSlug = (slug || req.params.id)
       .toLowerCase()
       .replace(/[^a-z0-9-_]/g, '-')
-      .replace(/--+/g, '-');
+      .replace(/--+/g, '-')
+      .replace(/^-+|-+$/g, '') || req.params.id;
+
+    // Guard against slug collisions with other users' or projects' published sites
+    const existingOwner = await Project.findOne({
+      publishedSlug: cleanSlug,
+      _id: { $ne: req.params.id },
+    }).select('_id');
+    if (existingOwner) {
+      res.status(409).json({
+        success: false,
+        error: `The live URL slug "${cleanSlug}" is already in use by another project.`,
+      });
+      return;
+    }
 
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, userId: req.user!._id },
@@ -160,6 +236,10 @@ router.post('/:id/publish', async (req: AuthRequest, res: Response): Promise<voi
       },
     });
   } catch (err: any) {
+    if (err?.code === 11000) {
+      res.status(409).json({ success: false, error: 'This live URL slug is already in use by another project.' });
+      return;
+    }
     console.error('Publish error:', err);
     res.status(500).json({ success: false, error: 'Failed to publish project' });
   }

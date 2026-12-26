@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import {
-  X, ChevronDown, ChevronRight, AlignLeft, AlignCenter, AlignRight,
-  AlignJustify, Link, Plus, Trash2,
+  ChevronDown, ChevronRight, AlignLeft, AlignCenter, AlignRight,
+  AlignJustify, Plus, Trash2, Copy, MousePointerClick, Eye, EyeOff,
 } from 'lucide-react';
 import { useEditorStore } from '../../../store/editorStore';
 import type { ElementStyles, WebElement } from '../../../types';
 
 // ─── Reusable mini components ─────────────────────────────────────────────────
 function Label({ children }: { children: React.ReactNode }) {
-  return <label className="text-[11px] text-surface-400 w-20 shrink-0">{children}</label>;
+  return <label className="text-[11px] text-slate-500 w-20 shrink-0">{children}</label>;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -44,12 +44,12 @@ function NumberInput({ value, onChange, min, max, unit = 'px' }: { value: string
         onChange={e => onChange(`${e.target.value}${unit}`)}
         className="input-base text-[12px] py-1 w-20"
       />
-      <span className="text-[10px] text-surface-500">{unit}</span>
+      <span className="text-[10px] text-slate-400">{unit}</span>
     </div>
   );
 }
 
-function ColorInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) {
+function ColorInput({ value, onChange, label: _label }: { value: string; onChange: (v: string) => void; label?: string }) {
   return (
     <div className="flex items-center gap-2">
       <div className="relative">
@@ -57,7 +57,7 @@ function ColorInput({ value, onChange, label }: { value: string; onChange: (v: s
           type="color"
           value={value || '#000000'}
           onChange={e => onChange(e.target.value)}
-          className="w-7 h-7 rounded cursor-pointer border border-surface-700 bg-surface-800 p-0.5"
+          className="w-7 h-7 rounded cursor-pointer border border-slate-200 bg-slate-100 p-0.5"
         />
       </div>
       <input
@@ -86,15 +86,15 @@ function Select({ value, onChange, options }: { value: string; onChange: (v: str
 function Collapsible({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-b border-surface-800">
+    <div className="border-b border-slate-100">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-surface-400 hover:text-surface-200 transition-colors"
+        className="w-full flex items-center justify-between px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-900 hover:bg-slate-50/60 transition-colors cursor-pointer"
       >
         {title}
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {open ? <ChevronDown size={13} className="text-slate-400" /> : <ChevronRight size={13} className="text-slate-400" />}
       </button>
-      {open && <div className="px-4 pb-4">{children}</div>}
+      {open && <div className="px-4 pb-4 pt-1">{children}</div>}
     </div>
   );
 }
@@ -146,7 +146,7 @@ function TypographyPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: 
               <button
                 key={align}
                 onClick={() => onStyle('textAlign', align)}
-                className={`p-1.5 rounded transition-all ${styles.textAlign === align ? 'bg-brand-600 text-white' : 'btn-ghost'}`}
+                className={`p-1.5 rounded transition-all ${styles.textAlign === align ? 'bg-indigo-600 text-white' : 'btn-ghost'}`}
               >
                 <Icon size={12} />
               </button>
@@ -164,47 +164,62 @@ function TypographyPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: 
   );
 }
 
-function SpacingPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: keyof ElementStyles, v: string) => void }) {
-  const SpacingInput = ({ label, prop }: { label: string; prop: keyof ElementStyles }) => (
+function SpacingInput({
+  label,
+  prop,
+  styles,
+  onStyle,
+}: {
+  label: string;
+  prop: keyof ElementStyles;
+  styles: ElementStyles;
+  onStyle: (k: keyof ElementStyles, v: string) => void;
+}) {
+  const raw = styles[prop] as string | undefined;
+  const displayVal = raw !== undefined && raw !== '' ? parsePx(raw) : '';
+  return (
     <div className="flex flex-col items-center gap-1">
       <input
         type="number"
-        value={parsePx(styles[prop] as string)}
-        onChange={e => onStyle(prop, `${e.target.value}px`)}
+        value={displayVal}
+        placeholder="0"
+        onChange={e => onStyle(prop, e.target.value === '' ? '' : `${e.target.value}px`)}
         className="input-base text-[11px] py-0.5 text-center w-14"
       />
-      <span className="text-[9px] text-surface-500">{label}</span>
+      <span className="text-[9px] text-slate-400">{label}</span>
     </div>
   );
+}
 
+function SpacingPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: keyof ElementStyles, v: string) => void }) {
   return (
     <>
       <p className="panel-label mb-2">Padding</p>
       <div className="grid grid-cols-3 gap-1 mb-1">
         <div />
-        <SpacingInput label="Top" prop="paddingTop" />
+        <SpacingInput label="Top" prop="paddingTop" styles={styles} onStyle={onStyle} />
         <div />
-        <SpacingInput label="Left" prop="paddingLeft" />
+        <SpacingInput label="Left" prop="paddingLeft" styles={styles} onStyle={onStyle} />
         <div className="flex items-center justify-center">
-          <div className="w-8 h-8 border border-surface-600 rounded" />
+          <div className="w-8 h-8 border border-slate-300 rounded" />
         </div>
-        <SpacingInput label="Right" prop="paddingRight" />
+        <SpacingInput label="Right" prop="paddingRight" styles={styles} onStyle={onStyle} />
         <div />
-        <SpacingInput label="Bottom" prop="paddingBottom" />
+        <SpacingInput label="Bottom" prop="paddingBottom" styles={styles} onStyle={onStyle} />
         <div />
       </div>
       <p className="panel-label mb-2 mt-3">Margin</p>
       <div className="grid grid-cols-3 gap-1">
         <div />
-        <SpacingInput label="Top" prop="marginTop" />
+        <SpacingInput label="Top" prop="marginTop" styles={styles} onStyle={onStyle} />
         <div />
-        <SpacingInput label="Left" prop="marginLeft" />
+        <SpacingInput label="Left" prop="marginLeft" styles={styles} onStyle={onStyle} />
         <div className="flex items-center justify-center">
-          <div className="w-8 h-8 border border-dashed border-surface-600 rounded" />
+          <div className="w-8 h-8 border border-dashed border-slate-300 rounded" />
         </div>
-        <SpacingInput label="Right" prop="marginRight" />
+        <SpacingInput label="Right" prop="marginRight" styles={styles} onStyle={onStyle} />
         <div />
-        <SpacingInput label="Bottom" prop="marginBottom" />
+        <SpacingInput label="Bottom" prop="marginBottom" styles={styles} onStyle={onStyle} />
         <div />
       </div>
     </>
@@ -271,9 +286,9 @@ function BorderPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
             type="range" min={0} max={1} step={0.01}
             value={parseFloat(styles.opacity ?? '1')}
             onChange={e => onStyle('opacity', e.target.value)}
-            className="flex-1 accent-brand-500"
+            className="flex-1 accent-indigo-600"
           />
-          <span className="text-[11px] text-surface-400 w-8 text-right">{Math.round(parseFloat(styles.opacity ?? '1') * 100)}%</span>
+          <span className="text-[11px] text-slate-500 w-8 text-right">{Math.round(parseFloat(styles.opacity ?? '1') * 100)}%</span>
         </div>
       </Row>
     </>
@@ -284,7 +299,7 @@ function LayoutPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
   return (
     <>
       <div className="mb-3">
-        <span className="text-[10px] text-surface-400 font-semibold block mb-1.5 uppercase tracking-wider">Quick Layout Grid</span>
+        <span className="text-[10px] text-slate-500 font-semibold block mb-1.5 uppercase tracking-wider">Quick Layout Grid</span>
         <div className="grid grid-cols-4 gap-1">
           <button
             type="button"
@@ -293,7 +308,7 @@ function LayoutPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
               onStyle('flexDirection', 'column');
               onStyle('gap', '16px');
             }}
-            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-brand-500 hover:text-brand-300"
+            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-indigo-400 hover:text-indigo-700"
             title="1 Column (Vertical Stack)"
           >
             1 Col
@@ -306,7 +321,7 @@ function LayoutPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
               onStyle('gap', '32px');
               onStyle('alignItems', 'center');
             }}
-            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-brand-500 hover:text-brand-300"
+            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-indigo-400 hover:text-indigo-700"
             title="2 Columns (50/50 Split)"
           >
             2 Cols
@@ -319,7 +334,7 @@ function LayoutPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
               onStyle('gap', '32px');
               onStyle('alignItems', 'center');
             }}
-            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-brand-500 hover:text-brand-300"
+            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-indigo-400 hover:text-indigo-700"
             title="2 Columns (60/40 Split)"
           >
             60/40
@@ -332,7 +347,7 @@ function LayoutPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: (k: 
               onStyle('gap', '24px');
               onStyle('alignItems', 'stretch');
             }}
-            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-brand-500 hover:text-brand-300"
+            className="btn-secondary text-[10px] py-1 px-1 justify-center hover:border-indigo-400 hover:text-indigo-700"
             title="3 Columns (33/33/33)"
           >
             3 Cols
@@ -506,14 +521,14 @@ function NavbarPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) =
       </Row>
       <div className="mt-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-surface-400">Navigation Links</span>
-          <button onClick={addLink} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-brand-400">
+          <span className="text-[11px] font-semibold text-slate-500">Navigation Links</span>
+          <button onClick={addLink} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-indigo-600">
             <Plus size={10} /> Add Link
           </button>
         </div>
         <div className="flex flex-col gap-2">
           {links.map((link: any, i: number) => (
-            <div key={i} className="flex items-center gap-1.5 bg-surface-900 p-2 rounded border border-surface-800">
+            <div key={i} className="flex items-center gap-1.5 bg-slate-50/90 p-2 rounded border border-slate-200/90">
               <input
                 value={link.label}
                 onChange={e => updateLink(i, 'label', e.target.value)}
@@ -526,7 +541,7 @@ function NavbarPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) =
                 placeholder="URL"
                 className="input-base text-[11px] py-1 flex-1"
               />
-              <button onClick={() => removeLink(i)} className="btn-ghost text-red-400 p-1">
+              <button onClick={() => removeLink(i)} className="btn-ghost text-red-500 p-1">
                 <Trash2 size={11} />
               </button>
             </div>
@@ -607,28 +622,28 @@ function PricingPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
   return (
     <Collapsible title="Pricing Tiers">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-[11px] font-semibold text-surface-400">Plans ({plans.length})</span>
-        <button onClick={addPlan} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-brand-400">
+        <span className="text-[11px] font-semibold text-slate-500">Plans ({plans.length})</span>
+        <button onClick={addPlan} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-indigo-600">
           <Plus size={10} /> Add Tier
         </button>
       </div>
       <div className="flex flex-col gap-3">
         {plans.map((plan: any, i: number) => (
-          <div key={i} className="bg-surface-900 p-3 rounded-lg border border-surface-800 flex flex-col gap-2">
+          <div key={i} className="bg-slate-50/90 p-3 rounded-lg border border-slate-200/90 flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-surface-200">Plan #{i + 1}</span>
+              <span className="text-[11px] font-bold text-slate-800">Plan #{i + 1}</span>
               <div className="flex items-center gap-2">
-                <label className="text-[10px] text-surface-400 flex items-center gap-1 cursor-pointer">
+                <label className="text-[10px] text-slate-500 flex items-center gap-1 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={plan.highlighted}
                     onChange={e => updatePlan(i, { highlighted: e.target.checked })}
-                    className="accent-brand-500 rounded"
+                    className="accent-indigo-600 rounded"
                   />
                   Featured
                 </label>
                 {plans.length > 1 && (
-                  <button onClick={() => removePlan(i)} className="btn-ghost text-red-400 p-0.5">
+                  <button onClick={() => removePlan(i)} className="btn-ghost text-red-500 p-0.5">
                     <Trash2 size={11} />
                   </button>
                 )}
@@ -643,7 +658,7 @@ function PricingPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
               <Input value={plan.buttonText} onChange={v => updatePlan(i, { buttonText: v })} placeholder="Button" />
             </div>
             <div>
-              <span className="text-[10px] text-surface-400 block mb-1">Features (comma-separated):</span>
+              <span className="text-[10px] text-slate-500 block mb-1">Features (comma-separated):</span>
               <textarea
                 value={plan.features?.join(', ') ?? ''}
                 onChange={e => updatePlan(i, { features: e.target.value.split(',').map((s: string) => s.trim()).filter(Boolean) })}
@@ -684,17 +699,17 @@ function FormPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) => 
       </Row>
       <div className="mt-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-surface-400">Form Fields</span>
-          <button onClick={addField} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-brand-400">
+          <span className="text-[11px] font-semibold text-slate-500">Form Fields</span>
+          <button onClick={addField} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-indigo-600">
             <Plus size={10} /> Add Field
           </button>
         </div>
         <div className="flex flex-col gap-2">
           {fields.map((field: any, i: number) => (
-            <div key={i} className="bg-surface-900 p-2.5 rounded border border-surface-800 flex flex-col gap-1.5">
+            <div key={i} className="bg-slate-50/90 p-2.5 rounded border border-slate-200/90 flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
                 <Input value={field.label} onChange={v => updateField(i, { label: v })} placeholder="Label" />
-                <button onClick={() => removeField(i)} className="btn-ghost text-red-400 p-1 ml-1">
+                <button onClick={() => removeField(i)} className="btn-ghost text-red-500 p-1 ml-1">
                   <Trash2 size={11} />
                 </button>
               </div>
@@ -711,12 +726,12 @@ function FormPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) => 
                 />
                 <Input value={field.placeholder} onChange={v => updateField(i, { placeholder: v })} placeholder="Placeholder" />
               </div>
-              <label className="text-[10px] text-surface-400 flex items-center gap-1 cursor-pointer">
+              <label className="text-[10px] text-slate-500 flex items-center gap-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={field.required}
                   onChange={e => updateField(i, { required: e.target.checked })}
-                  className="accent-brand-500 rounded"
+                  className="accent-indigo-600 rounded"
                 />
                 Required field
               </label>
@@ -757,14 +772,14 @@ function FooterPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) =
       </Row>
       <div className="mt-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-surface-400">Footer Links</span>
-          <button onClick={addLink} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-brand-400">
+          <span className="text-[11px] font-semibold text-slate-500">Footer Links</span>
+          <button onClick={addLink} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-indigo-600">
             <Plus size={10} /> Add Link
           </button>
         </div>
         <div className="flex flex-col gap-2">
           {links.map((link: any, i: number) => (
-            <div key={i} className="flex items-center gap-1.5 bg-surface-900 p-2 rounded border border-surface-800">
+            <div key={i} className="flex items-center gap-1.5 bg-slate-50/90 p-2 rounded border border-slate-200/90">
               <input
                 value={link.label}
                 onChange={e => updateLink(i, 'label', e.target.value)}
@@ -777,7 +792,7 @@ function FooterPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) =
                 placeholder="URL"
                 className="input-base text-[11px] py-1 flex-1"
               />
-              <button onClick={() => removeLink(i)} className="btn-ghost text-red-400 p-1">
+              <button onClick={() => removeLink(i)} className="btn-ghost text-red-500 p-1">
                 <Trash2 size={11} />
               </button>
             </div>
@@ -798,39 +813,39 @@ function VideoPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) =>
         <Input value={element.poster ?? ''} onChange={v => onUpdate({ poster: v })} placeholder="Thumbnail URL" />
       </Row>
       <div className="grid grid-cols-2 gap-2 mt-2">
-        <label className="text-[11px] text-surface-400 flex items-center gap-1.5 cursor-pointer">
+        <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
             checked={element.autoplay}
             onChange={e => onUpdate({ autoplay: e.target.checked })}
-            className="accent-brand-500 rounded"
+            className="accent-indigo-600 rounded"
           />
           Autoplay
         </label>
-        <label className="text-[11px] text-surface-400 flex items-center gap-1.5 cursor-pointer">
+        <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
             checked={element.loop}
             onChange={e => onUpdate({ loop: e.target.checked })}
-            className="accent-brand-500 rounded"
+            className="accent-indigo-600 rounded"
           />
           Loop
         </label>
-        <label className="text-[11px] text-surface-400 flex items-center gap-1.5 cursor-pointer">
+        <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
             checked={element.muted}
             onChange={e => onUpdate({ muted: e.target.checked })}
-            className="accent-brand-500 rounded"
+            className="accent-indigo-600 rounded"
           />
           Muted
         </label>
-        <label className="text-[11px] text-surface-400 flex items-center gap-1.5 cursor-pointer">
+        <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
             checked={element.controls}
             onChange={e => onUpdate({ controls: e.target.checked })}
-            className="accent-brand-500 rounded"
+            className="accent-indigo-600 rounded"
           />
           Controls
         </label>
@@ -876,15 +891,15 @@ function GalleryPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
       </Row>
       <div className="mt-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-surface-400">Images ({images.length})</span>
-          <button onClick={addImage} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-brand-400">
+          <span className="text-[11px] font-semibold text-slate-500">Images ({images.length})</span>
+          <button onClick={addImage} className="btn-ghost text-[10px] py-0.5 px-1.5 flex items-center gap-1 text-indigo-600">
             <Plus size={10} /> Add Image
           </button>
         </div>
         <div className="flex flex-col gap-2">
           {images.map((img: any, i: number) => (
-            <div key={i} className="flex items-center gap-2 bg-surface-900 p-2 rounded border border-surface-800">
-              <img src={img.src} alt={img.alt} className="w-9 h-9 object-cover rounded shrink-0 bg-surface-800" />
+            <div key={i} className="flex items-center gap-2 bg-slate-50/90 p-2 rounded border border-slate-200/90">
+              <img src={img.src} alt={img.alt} className="w-9 h-9 object-cover rounded shrink-0 bg-slate-100" />
               <div className="flex-1 flex flex-col gap-1 min-w-0">
                 <input
                   value={img.src}
@@ -899,7 +914,7 @@ function GalleryPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
                   className="input-base text-[10px] py-0.5"
                 />
               </div>
-              <button onClick={() => removeImage(i)} className="btn-ghost text-red-400 p-1">
+              <button onClick={() => removeImage(i)} className="btn-ghost text-red-500 p-1">
                 <Trash2 size={11} />
               </button>
             </div>
@@ -958,14 +973,14 @@ function Model3DPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
 
           {element.provider === 'model-viewer' && (
             <div className="mb-3">
-              <span className="text-[10px] text-surface-400 font-semibold block mb-1 uppercase tracking-wider">Quick Presets</span>
+              <span className="text-[10px] text-slate-500 font-semibold block mb-1 uppercase tracking-wider">Quick Presets</span>
               <div className="grid grid-cols-2 gap-1">
                 {MODEL_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
                     type="button"
                     onClick={() => onUpdate({ src: preset.url })}
-                    className="btn-secondary text-[10px] py-1 px-1.5 truncate text-left hover:border-brand-500 hover:text-brand-300"
+                    className="btn-secondary text-[10px] py-1 px-1.5 truncate text-left hover:border-indigo-400 hover:text-indigo-700"
                     title={preset.label}
                   >
                     {preset.label}
@@ -980,22 +995,22 @@ function Model3DPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
       {element.provider === 'model-viewer' && (
         <>
           <div className="flex items-center justify-between py-1 mb-2">
-            <span className="text-[11px] text-surface-400">Auto Rotate</span>
+            <span className="text-[11px] text-slate-500">Auto Rotate</span>
             <input
               type="checkbox"
               checked={element.autoRotate ?? true}
               onChange={e => onUpdate({ autoRotate: e.target.checked })}
-              className="accent-brand-500 rounded"
+              className="accent-indigo-600 rounded"
             />
           </div>
 
           <div className="flex items-center justify-between py-1 mb-2">
-            <span className="text-[11px] text-surface-400">Camera Orbit Controls</span>
+            <span className="text-[11px] text-slate-500">Camera Orbit Controls</span>
             <input
               type="checkbox"
               checked={element.cameraControls ?? true}
               onChange={e => onUpdate({ cameraControls: e.target.checked })}
-              className="accent-brand-500 rounded"
+              className="accent-indigo-600 rounded"
             />
           </div>
 
@@ -1008,9 +1023,9 @@ function Model3DPanel({ element, onUpdate }: { element: any; onUpdate: (u: any) 
                 step={0.1}
                 value={element.shadowIntensity ?? 1}
                 onChange={e => onUpdate({ shadowIntensity: parseFloat(e.target.value) })}
-                className="flex-1 accent-brand-500"
+                className="flex-1 accent-indigo-600"
               />
-              <span className="text-[11px] text-surface-400 w-8 text-right">{element.shadowIntensity ?? 1}</span>
+              <span className="text-[11px] text-slate-500 w-8 text-right">{element.shadowIntensity ?? 1}</span>
             </div>
           </Row>
         </>
@@ -1044,9 +1059,9 @@ function Transforms3DPanel({ styles, onStyle }: { styles: ElementStyles; onStyle
             step={50}
             value={persp}
             onChange={e => onStyle('perspective', `${e.target.value}px`)}
-            className="flex-1 accent-brand-500"
+            className="flex-1 accent-indigo-600"
           />
-          <span className="text-[11px] text-surface-400 w-12 text-right">{persp}px</span>
+          <span className="text-[11px] text-slate-500 w-12 text-right">{persp}px</span>
         </div>
       </Row>
       <Row label="Tilt X (Pitch)">
@@ -1058,9 +1073,9 @@ function Transforms3DPanel({ styles, onStyle }: { styles: ElementStyles; onStyle
             step={1}
             value={rotX}
             onChange={e => onStyle('rotateX', `${e.target.value}deg`)}
-            className="flex-1 accent-brand-500"
+            className="flex-1 accent-indigo-600"
           />
-          <span className="text-[11px] text-surface-400 w-12 text-right">{rotX}°</span>
+          <span className="text-[11px] text-slate-500 w-12 text-right">{rotX}°</span>
         </div>
       </Row>
       <Row label="Tilt Y (Yaw)">
@@ -1072,9 +1087,9 @@ function Transforms3DPanel({ styles, onStyle }: { styles: ElementStyles; onStyle
             step={1}
             value={rotY}
             onChange={e => onStyle('rotateY', `${e.target.value}deg`)}
-            className="flex-1 accent-brand-500"
+            className="flex-1 accent-indigo-600"
           />
-          <span className="text-[11px] text-surface-400 w-12 text-right">{rotY}°</span>
+          <span className="text-[11px] text-slate-500 w-12 text-right">{rotY}°</span>
         </div>
       </Row>
       <Row label="Depth Z">
@@ -1086,9 +1101,9 @@ function Transforms3DPanel({ styles, onStyle }: { styles: ElementStyles; onStyle
             step={5}
             value={transZ}
             onChange={e => onStyle('translateZ', `${e.target.value}px`)}
-            className="flex-1 accent-brand-500"
+            className="flex-1 accent-indigo-600"
           />
-          <span className="text-[11px] text-surface-400 w-12 text-right">{transZ}px</span>
+          <span className="text-[11px] text-slate-500 w-12 text-right">{transZ}px</span>
         </div>
       </Row>
       {(rotX !== 0 || rotY !== 0 || transZ !== 0) && (
@@ -1099,7 +1114,7 @@ function Transforms3DPanel({ styles, onStyle }: { styles: ElementStyles; onStyle
             onStyle('rotateY', '0deg');
             onStyle('translateZ', '0px');
           }}
-          className="btn-secondary w-full text-[11px] py-1 mt-1 text-surface-400 hover:text-white"
+          className="btn-secondary w-full text-[11px] py-1 mt-1 text-slate-500 hover:text-slate-900"
         >
           Reset 3D Transforms
         </button>
@@ -1141,9 +1156,9 @@ function AnimationsPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: 
                 step={0.1}
                 value={duration}
                 onChange={e => onStyle('animationDuration', `${e.target.value}s`)}
-                className="flex-1 accent-brand-500"
+                className="flex-1 accent-indigo-600"
               />
-              <span className="text-[11px] text-surface-400 w-10 text-right">{duration}s</span>
+              <span className="text-[11px] text-slate-500 w-10 text-right">{duration}s</span>
             </div>
           </Row>
 
@@ -1156,25 +1171,25 @@ function AnimationsPanel({ styles, onStyle }: { styles: ElementStyles; onStyle: 
                 step={0.1}
                 value={delay}
                 onChange={e => onStyle('animationDelay', `${e.target.value}s`)}
-                className="flex-1 accent-brand-500"
+                className="flex-1 accent-indigo-600"
               />
-              <span className="text-[11px] text-surface-400 w-10 text-right">{delay}s</span>
+              <span className="text-[11px] text-slate-500 w-10 text-right">{delay}s</span>
             </div>
           </Row>
 
           <div className="flex items-center justify-between py-1 mb-2">
-            <span className="text-[11px] text-surface-400">Infinite Repeat</span>
+            <span className="text-[11px] text-slate-500">Infinite Repeat</span>
             <input
               type="checkbox"
               checked={styles.animationIteration === 'infinite'}
               onChange={e => onStyle('animationIteration', e.target.checked ? 'infinite' : 'once')}
-              className="accent-brand-500 rounded"
+              className="accent-indigo-600 rounded"
             />
           </div>
         </>
       )}
 
-      <div className="pt-2 border-t border-surface-800/60 mt-1">
+      <div className="pt-2 border-t border-slate-200/70 mt-1">
         <Row label="Hover Effect">
           <Select
             value={styles.hoverEffect ?? 'none'}
@@ -1206,19 +1221,24 @@ function findElementInTree(elements: WebElement[], id: string): WebElement | nul
 
 function NoSelection() {
   return (
-    <div className="flex flex-col items-center justify-center h-full text-center px-5">
-      <div className="w-12 h-12 bg-surface-800 rounded-xl flex items-center justify-center mb-3 border border-surface-700">
-        <Link size={16} className="text-surface-500" />
+    <div className="flex flex-col items-center justify-center h-full text-center px-6">
+      <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center mb-3.5 border border-indigo-100 text-indigo-600">
+        <MousePointerClick size={20} />
       </div>
-      <p className="text-[13px] font-medium text-surface-300 mb-1">No Element Selected</p>
-      <p className="text-[12px] text-surface-500 leading-relaxed">Click on an element in the canvas to edit its properties here.</p>
+      <p className="text-[13.5px] font-bold text-slate-900 mb-1">Inspector Ready</p>
+      <p className="text-[12px] text-slate-500 leading-relaxed max-w-[210px]">
+        Select any element or section on the canvas to edit layout, typography, colors, 3D tilt, and responsive styles.
+      </p>
     </div>
   );
 }
 
 // ─── Main Right Panel ─────────────────────────────────────────────────────────
 export function RightPanel() {
-  const { project, activePageId, selectedSectionId, selectedElementId, updateElement, updateSection, pushHistory, previewMode } = useEditorStore();
+  const {
+    project, activePageId, selectedSectionId, selectedElementId,
+    updateElement, updateSection, duplicateSection, deleteSection, pushHistory, previewMode,
+  } = useEditorStore();
 
   const page = project?.pages.find(p => p.id === activePageId);
   const section = page?.sections.find(s => s.id === selectedSectionId);
@@ -1259,49 +1279,87 @@ export function RightPanel() {
     updateElement(section.id, element.id, updates);
   };
 
+  const activeSectionStyles: ElementStyles = section ? {
+    ...section.styles,
+    ...(previewMode !== 'desktop' && section.responsiveStyles?.[previewMode]
+      ? section.responsiveStyles[previewMode]
+      : {}),
+  } : {};
+
   const handleSectionStyle = (key: keyof ElementStyles, value: string) => {
     if (!section) return;
-    updateSection(section.id, { styles: { ...section.styles, [key]: value } });
+    if (previewMode === 'desktop') {
+      updateSection(section.id, { styles: { ...section.styles, [key]: value } });
+    } else {
+      const currentOverrides = section.responsiveStyles?.[previewMode] ?? {};
+      updateSection(section.id, {
+        responsiveStyles: {
+          ...section.responsiveStyles,
+          [previewMode]: { ...currentOverrides, [key]: value },
+        },
+      });
+    }
+  };
+
+  const handleClearSectionBreakpointOverrides = () => {
+    if (!section || previewMode === 'desktop') return;
+    const nextResponsive = { ...section.responsiveStyles };
+    delete nextResponsive[previewMode];
+    updateSection(section.id, { responsiveStyles: nextResponsive });
   };
 
   return (
-    <aside className="w-[var(--panel-w)] flex flex-col bg-surface-950 border-l border-surface-800 shrink-0 overflow-hidden">
+    <aside className="w-[var(--panel-w)] flex flex-col bg-white border-l border-slate-200/90 shrink-0 overflow-hidden h-full">
       {!element && !section ? (
         <NoSelection />
       ) : element ? (
         <>
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-surface-800 shrink-0">
-            <div>
-              <p className="text-[12px] font-semibold text-surface-100 capitalize">{element.name}</p>
-              <p className="text-[10px] text-surface-500 capitalize">{element.type}</p>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/90 shrink-0 bg-white">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-bold text-slate-900 capitalize truncate">{element.name}</p>
+                <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded mt-0.5">
+                  {element.type}
+                </span>
+              </div>
             </div>
-            <button
-              onClick={() => { pushHistory('Delete'); useEditorStore.getState().deleteElement(section!.id, element.id); }}
-              className="btn-ghost text-red-400 hover:text-red-300 p-1"
-            >
-              <X size={13} />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                onClick={() => { pushHistory('Duplicate'); useEditorStore.getState().duplicateElement(section!.id, element.id); }}
+                className="btn-ghost p-1.5 text-slate-500 hover:text-indigo-600"
+                title="Duplicate element"
+              >
+                <Copy size={13} />
+              </button>
+              <button
+                onClick={() => { pushHistory('Delete'); useEditorStore.getState().deleteElement(section!.id, element.id); }}
+                className="btn-ghost text-red-500 hover:text-red-600 hover:bg-red-50 p-1.5"
+                title="Delete element"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
 
           {/* Breakpoint Overrides Indicator Banner (Feature 2) */}
-          <div className={`px-4 py-1.5 flex items-center justify-between text-[11px] border-b ${
+          <div className={`px-4 py-2 flex items-center justify-between text-[11px] border-b ${
             previewMode === 'desktop'
-              ? 'bg-surface-900/40 border-surface-800 text-surface-400'
-              : 'bg-brand-950/70 border-brand-800/60 text-brand-300'
+              ? 'bg-slate-50 border-slate-200/80 text-slate-500'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-700'
           }`}>
-            <span className="flex items-center gap-1.5 font-medium">
-              <span className={`w-1.5 h-1.5 rounded-full ${previewMode === 'desktop' ? 'bg-surface-500' : 'bg-brand-400 animate-pulse'}`} />
-              {previewMode === 'desktop' ? 'Desktop (Base Styles)' : `Editing ${previewMode.toUpperCase()} (Overrides)`}
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span className={`w-1.5 h-1.5 rounded-full ${previewMode === 'desktop' ? 'bg-slate-400' : 'bg-indigo-600 animate-pulse'}`} />
+              {previewMode === 'desktop' ? 'Desktop · Base Styles' : `${previewMode.toUpperCase()} · Responsive Overrides`}
             </span>
             {previewMode !== 'desktop' && element.responsiveStyles?.[previewMode] && (
               <button
                 type="button"
                 onClick={handleClearBreakpointOverrides}
-                className="text-[10px] text-amber-400 hover:text-amber-300 underline"
+                className="text-[10.5px] font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
                 title="Revert to Desktop base styles"
               >
-                Clear Overrides
+                Reset
               </button>
             )}
           </div>
@@ -1355,27 +1413,92 @@ export function RightPanel() {
         </>
       ) : section ? (
         <>
-          <div className="flex items-center px-4 py-3 border-b border-surface-800 shrink-0">
-            <div>
-              <p className="text-[12px] font-semibold text-surface-100">{section.name}</p>
-              <p className="text-[10px] text-surface-500">Section</p>
+          <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200/90 shrink-0 bg-white">
+            <div className="min-w-0 flex-1">
+              <input
+                value={section.name}
+                onChange={e => updateSection(section.id, { name: e.target.value })}
+                aria-label="Section name"
+                className="input-base text-[12.5px] font-bold text-slate-900 py-0.5 px-1.5 -ml-1.5 w-full bg-transparent border-transparent hover:border-slate-200 focus:bg-white focus:border-indigo-500"
+              />
+              <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded mt-0.5">
+                Section
+              </span>
+            </div>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  pushHistory(section.hidden ? 'Show section' : 'Hide section');
+                  updateSection(section.id, { hidden: !section.hidden });
+                }}
+                className="btn-ghost p-1.5 text-slate-500 hover:text-indigo-600"
+                title={section.hidden ? 'Show section' : 'Hide section'}
+              >
+                {section.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pushHistory('Duplicate section');
+                  duplicateSection(section.id);
+                }}
+                className="btn-ghost p-1.5 text-slate-500 hover:text-indigo-600"
+                title="Duplicate section"
+              >
+                <Copy size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pushHistory('Delete section');
+                  deleteSection(section.id);
+                }}
+                className="btn-ghost text-red-500 hover:text-red-600 hover:bg-red-50 p-1.5"
+                title="Delete section"
+              >
+                <Trash2 size={13} />
+              </button>
             </div>
           </div>
+
+          {/* Breakpoint Indicator for Sections (BUG-m7) */}
+          <div className={`px-4 py-2 flex items-center justify-between text-[11px] border-b ${
+            previewMode === 'desktop'
+              ? 'bg-slate-50 border-slate-200/80 text-slate-500'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-700'
+          }`}>
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span className={`w-1.5 h-1.5 rounded-full ${previewMode === 'desktop' ? 'bg-slate-400' : 'bg-indigo-600 animate-pulse'}`} />
+              {previewMode === 'desktop' ? 'Desktop · Base Styles' : `${previewMode.toUpperCase()} · Responsive Overrides`}
+            </span>
+            {previewMode !== 'desktop' && section.responsiveStyles?.[previewMode] && (
+              <button
+                type="button"
+                onClick={handleClearSectionBreakpointOverrides}
+                className="text-[10.5px] font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                title="Revert to Desktop base styles"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
           <div className="flex-1 overflow-y-auto scrollbar-thin">
             <Collapsible title="Size">
-              <SizePanel styles={section.styles} onStyle={handleSectionStyle} />
+              <SizePanel styles={activeSectionStyles} onStyle={handleSectionStyle} />
             </Collapsible>
             <Collapsible title="Spacing" defaultOpen={false}>
-              <SpacingPanel styles={section.styles} onStyle={handleSectionStyle} />
+              <SpacingPanel styles={activeSectionStyles} onStyle={handleSectionStyle} />
             </Collapsible>
             <Collapsible title="Background" defaultOpen={false}>
-              <BackgroundPanel styles={section.styles} onStyle={handleSectionStyle} />
+              <BackgroundPanel styles={activeSectionStyles} onStyle={handleSectionStyle} />
             </Collapsible>
             <Collapsible title="Border & Shadow" defaultOpen={false}>
-              <BorderPanel styles={section.styles} onStyle={handleSectionStyle} />
+              <BorderPanel styles={activeSectionStyles} onStyle={handleSectionStyle} />
             </Collapsible>
             <Collapsible title="Layout" defaultOpen={false}>
-              <LayoutPanel styles={section.styles} onStyle={handleSectionStyle} />
+              <LayoutPanel styles={activeSectionStyles} onStyle={handleSectionStyle} />
             </Collapsible>
           </div>
         </>

@@ -1,8 +1,13 @@
 import axios from 'axios';
-import type { Project, ApiResponse, User } from '../types';
+import type { Project, ApiResponse, User, Section, FormSubmission } from '../types';
+
+const rawBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const normalizedBaseUrl = rawBase.replace(/\/+$/, '').endsWith('/api')
+  ? rawBase.replace(/\/+$/, '')
+  : `${rawBase.replace(/\/+$/, '')}/api`;
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  baseURL: normalizedBaseUrl,
   timeout: 30000,
 });
 
@@ -47,6 +52,18 @@ export const assetsApi = {
   },
   list: () => api.get<ApiResponse<{ url: string; id: string; name: string; size: number }[]>>('/assets'),
   delete: (id: string) => api.delete<ApiResponse>(`/assets/${id}`),
+};
+
+// AI Generation
+export const aiApi = {
+  generateSection: (prompt: string) =>
+    api.post<ApiResponse<{ section: Section }>>('/ai/generate-section', { prompt }),
+};
+
+// Form Submissions / Leads
+export const formsApi = {
+  list: () => api.get<ApiResponse<FormSubmission[]>>('/forms'),
+  delete: (id: string) => api.delete<ApiResponse>(`/forms/${id}`),
 };
 
 export default api;

@@ -1,28 +1,143 @@
-import React, { type JSX } from 'react';
-import type { WebElement, ElementStyles } from '../../types';
+import React, { useState, type JSX } from 'react';
+import { useDroppable } from '@dnd-kit/core';
+import { Menu, X } from 'lucide-react';
+import type { WebElement, NavbarElement } from '../../types';
 import { useEditorStore } from '../../store/editorStore';
+import { stylesToCSS } from '../../utils/styles';
+import { sanitizeRichText, sanitizeCustomHtml } from '../../utils/sanitize';
 import { createElement } from './elementFactory';
 
-// Convert our ElementStyles object to a React CSSProperties object
-// Injects CSS custom property fallbacks for theme-aware values
-export function stylesToCSS(styles: ElementStyles): React.CSSProperties {
-  const css: React.CSSProperties = { ...styles as React.CSSProperties };
+function DroppableContainer({
+  containerId,
+  disabled,
+  baseProps,
+  children,
+}: {
+  containerId: string;
+  disabled: boolean;
+  baseProps: React.HTMLAttributes<HTMLDivElement> & Record<string, any>;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `container-drop-${containerId}`,
+    data: { isContainer: true, containerId },
+    disabled,
+  });
 
-  // Combine 3D transforms if any are set
-  const transforms: string[] = [];
-  if (styles.perspective) transforms.push(`perspective(${styles.perspective})`);
-  if (styles.rotateX) transforms.push(`rotateX(${styles.rotateX})`);
-  if (styles.rotateY) transforms.push(`rotateY(${styles.rotateY})`);
-  if (styles.rotateZ) transforms.push(`rotateZ(${styles.rotateZ})`);
-  if (styles.translateZ) transforms.push(`translateZ(${styles.translateZ})`);
+  return (
+    <div
+      ref={setNodeRef}
+      {...baseProps}
+      className={[
+        baseProps.className,
+        isOver ? 'ring-2 ring-indigo-500 ring-offset-1 bg-indigo-50/40 rounded-lg transition-all' : '',
+      ].filter(Boolean).join(' ')}
+    >
+      {children}
+    </div>
+  );
+}
 
-  if (transforms.length > 0) {
-    css.transform = transforms.join(' ');
-  }
-  if (styles.transformStyle) {
-    (css as any).transformStyle = styles.transformStyle;
-  }
-  return css;
+function NavbarView({
+  element,
+  baseProps,
+  previewMode,
+  isSelected,
+  readOnly,
+}: {
+  element: NavbarElement;
+  baseProps: React.HTMLAttributes<HTMLElement> & Record<string, any>;
+  previewMode: 'desktop' | 'tablet' | 'mobile';
+  isSelected: boolean;
+  readOnly: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const isMobile = previewMode === 'mobile';
+  const editable = isSelected && !readOnly && !element.locked;
+
+  return (
+    <nav
+      {...baseProps}
+      style={{
+        ...(baseProps.style as React.CSSProperties),
+        flexWrap: 'wrap',
+        gap: isMobile ? '12px' : previewMode === 'tablet' ? '16px' : '24px',
+        paddingLeft: isMobile ? '16px' : (baseProps.style as React.CSSProperties)?.paddingLeft,
+        paddingRight: isMobile ? '16px' : (baseProps.style as React.CSSProperties)?.paddingRight,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+      }}
+    >
+      <span
+        contentEditable={editable}
+        suppressContentEditableWarning
+        onClick={(e) => { if (editable) e.stopPropagation(); }}
+        onBlur={(e) => {
+          const next = e.currentTarget.textContent?.trim() ?? '';
+          if (next && next !== element.logo) {
+            useEditorStore.getState().updateElement('', element.id, { logo: next });
+          }
+        }}
+        style={{ fontWeight: 700, fontSize: isMobile ? '18px' : '20px', color: 'inherit', letterSpacing: '-0.5px' }}
+      >
+        {element.logo}
+      </span>
+
+      {isMobile && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenuOpen(v => !v);
+          }}
+          aria-label="Toggle navigation menu"
+          aria-expanded={menuOpen}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '6px',
+            borderRadius: '8px',
+            border: '1px solid currentColor',
+            background: 'transparent',
+            color: 'inherit',
+            opacity: 0.85,
+            cursor: 'pointer',
+          }}
+        >
+          {menuOpen ? <X size={16} /> : <Menu size={16} />}
+        </button>
+      )}
+
+      {(!isMobile || menuOpen) && (
+        <ul
+          style={{
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            flexWrap: 'wrap',
+            width: isMobile ? '100%' : 'auto',
+            gap: isMobile ? '10px' : previewMode === 'tablet' ? '18px' : '28px',
+            listStyle: 'none',
+            margin: isMobile ? '4px 0 0' : 0,
+            padding: isMobile ? '10px 0 4px' : 0,
+            borderTop: isMobile ? '1px solid rgba(148,163,184,0.22)' : undefined,
+          }}
+        >
+          {element.links.map((link, i) => (
+            <li key={i}>
+              <a
+                href="#"
+                onClick={e => e.preventDefault()}
+                style={{ color: 'inherit', opacity: 0.85, textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}
+              >
+                {link.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </nav>
+  );
 }
 
 function Model3DViewer({ element }: { element: any }) {
@@ -172,9 +287,6 @@ function Model3DViewer({ element }: { element: any }) {
 function primaryBg(explicit?: string): string {
   return explicit || 'var(--primary-color, #6370f1)';
 }
-function accentBg(explicit?: string): string {
-  return explicit || 'var(--accent-color, #f59e0b)';
-}
 
 interface ElementRendererProps {
   element: WebElement;
@@ -185,10 +297,11 @@ interface ElementRendererProps {
   onMouseLeave: () => void;
   onContentChange?: (content: string) => void;
   previewMode?: 'desktop' | 'tablet' | 'mobile';
+  readOnly?: boolean;
 }
 
 export function ElementRenderer({
-  element, isSelected, isHovered, onClick, onMouseEnter, onMouseLeave, onContentChange, previewMode = 'desktop'
+  element, isSelected, isHovered, onClick, onMouseEnter, onMouseLeave, onContentChange, previewMode = 'desktop', readOnly = false
 }: ElementRendererProps) {
   if (element.hidden) return null;
 
@@ -246,7 +359,7 @@ export function ElementRenderer({
               (e.currentTarget as HTMLElement).blur();
             }
           }}
-          dangerouslySetInnerHTML={{ __html: element.content }}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichText(element.content) }}
         />
       );
     }
@@ -258,7 +371,7 @@ export function ElementRenderer({
           contentEditable={isSelected && !element.locked}
           suppressContentEditableWarning
           onBlur={(e) => onContentChange?.(e.currentTarget.innerHTML)}
-          dangerouslySetInnerHTML={{ __html: element.content }}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichText(element.content) }}
         />
       );
 
@@ -322,10 +435,14 @@ export function ElementRenderer({
       const children = element.children ?? [];
       const { selectedElementId, selectElement } = useEditorStore.getState();
       return (
-        <div {...baseProps}>
+        <DroppableContainer
+          containerId={element.id}
+          disabled={Boolean(readOnly || element.locked)}
+          baseProps={baseProps}
+        >
           {children.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-4 border border-dashed border-surface-600/40 rounded-lg text-center bg-surface-800/10 hover:bg-surface-800/20 transition-all w-full min-h-[90px]">
-              <p className="text-[11px] text-surface-400 mb-2 font-medium">Empty Column / Container</p>
+            <div className="flex flex-col items-center justify-center p-4 border border-dashed border-slate-300 rounded-lg text-center bg-slate-50/70 hover:bg-indigo-50/40 transition-all w-full min-h-[90px]">
+              <p className="text-[11px] text-slate-500 mb-2 font-medium">Empty Column / Container</p>
               <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {(['heading', 'paragraph', 'button', 'image', 'model3d'] as const).map(t => (
                   <button
@@ -337,7 +454,7 @@ export function ElementRenderer({
                       useEditorStore.getState().pushHistory(`Add ${t} to column`);
                       useEditorStore.getState().addElementToContainer(element.id, newEl);
                     }}
-                    className="btn-secondary text-[10px] py-0.5 px-2 capitalize flex items-center gap-1 hover:border-brand-500 hover:text-brand-300"
+                    className="btn-secondary text-[10px] py-0.5 px-2 capitalize flex items-center gap-1 hover:border-indigo-400 hover:text-indigo-600"
                   >
                     + {t === 'model3d' ? '3D' : t}
                   </button>
@@ -363,30 +480,23 @@ export function ElementRenderer({
                   });
                 }}
                 previewMode={previewMode}
+                readOnly={readOnly}
               />
             ))
           )}
-        </div>
+        </DroppableContainer>
       );
     }
 
     case 'navbar':
       return (
-        <nav {...baseProps}>
-          <span style={{ fontWeight: 700, fontSize: '20px', color: 'inherit', letterSpacing: '-0.5px' }}>
-            {element.logo}
-          </span>
-          <ul style={{ display: 'flex', gap: '32px', listStyle: 'none', margin: 0, padding: 0 }}>
-            {element.links.map((link, i) => (
-              <li key={i}>
-                <a href="#" onClick={e => e.preventDefault()}
-                  style={{ color: 'inherit', opacity: 0.85, textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>
-                  {link.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <NavbarView
+          element={element}
+          baseProps={baseProps}
+          previewMode={previewMode}
+          isSelected={isSelected}
+          readOnly={readOnly}
+        />
       );
 
     case 'gallery':
@@ -398,15 +508,44 @@ export function ElementRenderer({
         </div>
       );
 
-    case 'card':
+    case 'card': {
+      const cardEditable = isSelected && !readOnly && !element.locked;
       return (
         <div {...baseProps}>
           {element.image && (
             <img src={element.image} alt={element.title} style={{ width: '100%', height: '200px', objectFit: 'cover' }} />
           )}
           <div style={{ padding: element.image ? '24px' : '0' }}>
-            <h3 style={{ margin: '0 0 8px', color: 'inherit', fontSize: '18px', fontWeight: 600 }}>{element.title}</h3>
-            {element.description && <p style={{ margin: '0 0 16px', color: 'inherit', opacity: 0.75, fontSize: '14px', lineHeight: '1.6' }}>{element.description}</p>}
+            <h3
+              contentEditable={cardEditable}
+              suppressContentEditableWarning
+              onClick={(e) => { if (cardEditable) e.stopPropagation(); }}
+              onBlur={(e) => {
+                const next = e.currentTarget.textContent ?? '';
+                if (next !== element.title) {
+                  useEditorStore.getState().updateElement('', element.id, { title: next });
+                }
+              }}
+              style={{ margin: '0 0 8px', color: 'inherit', fontSize: '18px', fontWeight: 600 }}
+            >
+              {element.title}
+            </h3>
+            {element.description && (
+              <p
+                contentEditable={cardEditable}
+                suppressContentEditableWarning
+                onClick={(e) => { if (cardEditable) e.stopPropagation(); }}
+                onBlur={(e) => {
+                  const next = e.currentTarget.textContent ?? '';
+                  if (next !== element.description) {
+                    useEditorStore.getState().updateElement('', element.id, { description: next });
+                  }
+                }}
+                style={{ margin: '0 0 16px', color: 'inherit', opacity: 0.75, fontSize: '14px', lineHeight: '1.6' }}
+              >
+                {element.description}
+              </p>
+            )}
             {element.buttonText && (
               <a href={element.buttonHref || '#'} onClick={e => e.preventDefault()}
                 style={{ display: 'inline-block', padding: '10px 24px', backgroundColor: primaryBg(), color: '#fff', borderRadius: 'var(--border-radius, 8px)', fontSize: '14px', fontWeight: 600, textDecoration: 'none' }}>
@@ -416,6 +555,7 @@ export function ElementRenderer({
           </div>
         </div>
       );
+    }
 
     case 'pricing':
       return (
@@ -492,22 +632,59 @@ export function ElementRenderer({
         </form>
       );
 
-    case 'footer':
+    case 'footer': {
+      const footerEditable = isSelected && !readOnly && !element.locked;
       return (
         <footer {...baseProps} style={{ ...stylesToCSS(styles), display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', textAlign: 'center' }}>
-          <span style={{ fontSize: '22px', fontWeight: 700, color: 'inherit' }}>{element.logo}</span>
-          {element.tagline && <p style={{ margin: 0, fontSize: '14px', color: 'inherit', opacity: 0.7 }}>{element.tagline}</p>}
+          <span
+            contentEditable={footerEditable}
+            suppressContentEditableWarning
+            onClick={(e) => { if (footerEditable) e.stopPropagation(); }}
+            onBlur={(e) => {
+              const next = e.currentTarget.textContent ?? '';
+              if (next !== element.logo) useEditorStore.getState().updateElement('', element.id, { logo: next });
+            }}
+            style={{ fontSize: '22px', fontWeight: 700, color: 'inherit' }}
+          >
+            {element.logo}
+          </span>
+          {element.tagline && (
+            <p
+              contentEditable={footerEditable}
+              suppressContentEditableWarning
+              onClick={(e) => { if (footerEditable) e.stopPropagation(); }}
+              onBlur={(e) => {
+                const next = e.currentTarget.textContent ?? '';
+                if (next !== element.tagline) useEditorStore.getState().updateElement('', element.id, { tagline: next });
+              }}
+              style={{ margin: 0, fontSize: '14px', color: 'inherit', opacity: 0.7 }}
+            >
+              {element.tagline}
+            </p>
+          )}
           <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', justifyContent: 'center' }}>
             {element.links.map((link, i) => (
               <a key={i} href="#" onClick={e => e.preventDefault()} style={{ color: 'inherit', opacity: 0.75, textDecoration: 'none', fontSize: '14px' }}>{link.label}</a>
             ))}
           </div>
-          <p style={{ margin: 0, fontSize: '12px', color: 'inherit', opacity: 0.5 }}>{element.copyright}</p>
+          <p
+            contentEditable={footerEditable}
+            suppressContentEditableWarning
+            onClick={(e) => { if (footerEditable) e.stopPropagation(); }}
+            onBlur={(e) => {
+              const next = e.currentTarget.textContent ?? '';
+              if (next !== element.copyright) useEditorStore.getState().updateElement('', element.id, { copyright: next });
+            }}
+            style={{ margin: 0, fontSize: '12px', color: 'inherit', opacity: 0.5 }}
+          >
+            {element.copyright}
+          </p>
         </footer>
       );
+    }
 
     case 'html':
-      return <div {...baseProps} dangerouslySetInnerHTML={{ __html: element.html }} />;
+      return <div {...baseProps} dangerouslySetInnerHTML={{ __html: sanitizeCustomHtml(element.html) }} />;
 
     case 'model3d':
       return (

@@ -72,20 +72,44 @@ async function generateWithOpenAI(prompt: string, apiKey: string): Promise<objec
 // ─── Gemini generator ────────────────────────────────────────────────────────
 async function generateWithGemini(prompt: string, apiKey: string): Promise<object> {
   const systemPrompt = buildSystemPrompt();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: `${systemPrompt}\n\nUser request: ${prompt}` }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 2000 },
-    }),
-  });
-  const data = await response.json() as any;
-  if (!response.ok) throw new Error(data.error?.message ?? 'Gemini request failed');
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
-  const parsed = JSON.parse(text);
-  return hydrateSectionIds(parsed.section ?? parsed);
+  const candidates = Array.from(
+    new Set([
+      ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.1-flash-lite',
+      'gemini-flash-latest',
+    ])
+  );
+
+  let lastError = 'Gemini request failed';
+  for (const model of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${systemPrompt}\n\nUser request: ${prompt}` }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.7,
+          maxOutputTokens: 4096,
+        },
+      }),
+    });
+    const data = await response.json() as any;
+    if (response.ok) {
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
+      const cleaned = String(rawText).replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      return hydrateSectionIds(parsed.section ?? parsed);
+    }
+    lastError = data.error?.message ?? `Gemini HTTP ${response.status}`;
+    // Try next model on model-not-found, retired-for-new-users, or transient overload
+    if (![400, 404, 429, 500, 503].includes(response.status)) break;
+  }
+
+  throw new Error(lastError);
 }
 
 // ─── System prompt ────────────────────────────────────────────────────────────
@@ -134,10 +158,19 @@ Rules:
 }
 
 // ─── Re-assign unique IDs to all elements in the section ─────────────────────
+function hydrateElementIds(elements: any[]): any[] {
+  return elements.map((el: any) => ({
+    ...el,
+    id: uuid(),
+    responsiveStyles: el.responsiveStyles ?? {},
+    ...(Array.isArray(el.children) ? { children: hydrateElementIds(el.children) } : {}),
+  }));
+}
+
 function hydrateSectionIds(section: any): any {
   section.id = uuid();
   if (Array.isArray(section.elements)) {
-    section.elements = section.elements.map((el: any) => ({ ...el, id: uuid(), responsiveStyles: el.responsiveStyles ?? {} }));
+    section.elements = hydrateElementIds(section.elements);
   }
   return section;
 }
